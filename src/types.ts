@@ -1,0 +1,163 @@
+export type ActiveTab = 'dashboard' | 'loan' | 'store' | 'expenses' | 'settings';
+
+export type PaymentMethod = 'MariBank' | 'GCash' | 'Maya' | 'Cash';
+
+export type InterestType = 'flat' | 'diminishing';
+
+export type ProcessingFeeType = 'percent' | 'fixed';
+
+export type LoanStatus = 'active' | 'paid';
+
+export type LoanSource = 'cash' | 'bnpl';
+
+export interface InstallmentRecord {
+  index: number;
+  dueDate: string; // YYYY-MM-DD
+  amount: number;
+  principalPortion: number;
+  interestPortion: number;
+  baseInterestPortion: number;
+  markupInterestPortion: number;
+  paid: boolean;
+  paidDate?: string;
+  paymentMethod?: PaymentMethod;
+}
+
+export interface BnplLineItem {
+  itemId: number;
+  name: string;
+  sku: string;
+  quantity: number;
+  unitCost: number;
+  unitPrice: number;
+}
+
+export interface Loan {
+  id?: number;
+  loanCode: string;
+  customerName: string;
+  contactNumber: string;
+  notes: string;
+  disbursementMethod: PaymentMethod;
+  disbursementDate: string; // YYYY-MM-DD
+  principal: number;
+  months: number;
+  interestType: InterestType;
+  baseRate: number;
+  markupRate: number;
+  combinedRate: number;
+  processingFeeType: ProcessingFeeType;
+  processingFeeValue: number;
+  processingFeeAmount: number;
+  docStampTax: number;
+  totalUpfrontFees: number;
+  netDisbursement: number;
+  customerTotalInterest: number;
+  totalRepayment: number;
+  monthlyInstallment: number;
+  baseTotalInterest: number;
+  adminTotalMarkupEarnings: number;
+  installments: InstallmentRecord[];
+  status: LoanStatus;
+  source: LoanSource;
+  bnplSaleId?: number;
+  bnplItems?: BnplLineItem[];
+  createdAt: string;
+  isSample?: boolean;
+}
+
+export type CategoryIconKey =
+  | 'utensils'
+  | 'shirt'
+  | 'smartphone'
+  | 'package'
+  | 'shopping-bag'
+  | 'coffee'
+  | 'headphones'
+  | 'tag';
+
+export interface StoreCategory {
+  id?: number;
+  name: string;
+  icon: CategoryIconKey;
+  color: string; // Hex color
+}
+
+export interface InventoryItem {
+  id?: number;
+  name: string;
+  categoryId: number;
+  sku: string;
+  costPrice: number;
+  sellingPrice: number;
+  stock: number;
+  lowStockThreshold: number;
+  updatedAt: string;
+  isSample?: boolean;
+}
+
+export interface SaleLineItem {
+  itemId: number;
+  name: string;
+  sku: string;
+  quantity: number;
+  unitCost: number;
+  unitPrice: number;
+  lineTotal: number;
+  lineProfit: number;
+}
+
+export interface SaleRecord {
+  id?: number;
+  saleCode: string;
+  items: SaleLineItem[];
+  totalRevenue: number;
+  totalCogs: number;
+  netProfit: number;
+  paymentType: 'direct' | 'bnpl';
+  paymentMethod: PaymentMethod | 'Installment';
+  loanId?: number;
+  createdAt: string;
+  isSample?: boolean;
+}
+
+export type ExpenseScope = 'business' | 'personal';
+
+export interface ExpenseCategoryConfig {
+  name: string;
+  scope: ExpenseScope;
+  weeklyLimit: number;
+  monthlyLimit: number;
+}
+
+export interface ExpenseRecord {
+  id?: number;
+  amount: number;
+  category: string;
+  scope: ExpenseScope;
+  paymentSource: PaymentMethod;
+  date: string; // YYYY-MM-DD
+  notes: string;
+  createdAt: string;
+  isSample?: boolean;
+}
+
+export interface AppSettings {
+  adminPin: string;
+  defaultBaseRate: number;
+  defaultMarkupRate: number;
+  defaultProcessingFeeType: ProcessingFeeType;
+  defaultProcessingFeeValue: number;
+  defaultDocStampTax: number;
+  availableTerms: number[];
+  enabledTerms: number[];
+  defaultLowStockThreshold: number;
+  weeklyBudgetLimit: number;
+  monthlyBudgetLimit: number;
+  expenseCategories: ExpenseCategoryConfig[];
+}
+
+export interface PendingBnplCart {
+  items: BnplLineItem[];
+  totalAmount: number;
+}
