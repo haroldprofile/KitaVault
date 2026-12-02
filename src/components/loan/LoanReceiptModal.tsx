@@ -7,6 +7,7 @@ import type {
   PaymentMethod,
 } from '../../types';
 import { formatPercent, formatPHP } from '../../utils/calculations';
+import { saveOrSharePng } from '../../utils/nativeExport';
 
 export interface ReceiptData {
   loanCode: string;
@@ -51,10 +52,7 @@ export function LoanReceiptModal({
         useCORS: true,
       });
       const dataUrl = canvas.toDataURL('image/png');
-      const link = document.createElement('a');
-      link.download = `kitavault-receipt-${receipt.loanCode}.png`;
-      link.href = dataUrl;
-      link.click();
+      await saveOrSharePng(`kitavault-receipt-${receipt.loanCode}.png`, dataUrl);
     } finally {
       setDownloading(false);
     }

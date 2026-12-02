@@ -3,4 +3,6 @@ dist
 .superpowers
 *.local
 *.tsbuildinfo
+*.apk
+android/local.properties
 .DS_Store

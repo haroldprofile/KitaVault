@@ -16,6 +16,7 @@ import {
 } from '../../db/database';
 import type { ExpenseScope, ProcessingFeeType } from '../../types';
 import { toLocalIsoDate } from '../../utils/calculations';
+import { saveOrShareJson } from '../../utils/nativeExport';
 
 export function SettingsView() {
   const {
@@ -85,13 +86,7 @@ export function SettingsView() {
 
   const handleExportJson = async () => {
     const json = await exportDatabaseJson();
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `kitavault-backup-${toLocalIsoDate()}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    await saveOrShareJson(`kitavault-backup-${toLocalIsoDate()}.json`, json);
     showToast('Database backup exported');
   };
 
