@@ -7,11 +7,11 @@ import {
   exportDatabaseJson,
   importDatabaseJson,
   recordDirectSale,
+  recordManualStockOut,
   seedInitialDataIfNeeded,
   toggleInstallmentPaid,
 } from '../database';
 
-// Minimal localStorage polyfill for node test environment
 const memoryStorage = new Map<string, string>();
 Object.defineProperty(globalThis, 'localStorage', {
   value: {
@@ -38,10 +38,11 @@ describe('KitaVault IndexedDB layer', () => {
       db.inventory.clear(),
       db.sales.clear(),
       db.expenses.clear(),
+      db.stockLogs.clear(),
     ]);
   });
 
-  it('seeds realistic sample data once and clears sample records while keeping categories', async () => {
+  it('seeds realistic sample data including stockLogs and clears sample records cleanly', async () => {
     await seedInitialDataIfNeeded();
 
     expect(await db.categories.count()).toBe(4);
@@ -49,8 +50,8 @@ describe('KitaVault IndexedDB layer', () => {
     expect(await db.loans.count()).toBe(2);
     expect(await db.sales.count()).toBe(2);
     expect(await db.expenses.count()).toBe(4);
+    expect(await db.stockLogs.count()).toBe(3);
 
-    // Add a non-sample expense to ensure clearSampleData preserves user records
     await db.expenses.add({
       amount: 250,
       category: 'Utilities',
@@ -67,16 +68,16 @@ describe('KitaVault IndexedDB layer', () => {
     expect(await db.inventory.count()).toBe(0);
     expect(await db.loans.count()).toBe(0);
     expect(await db.sales.count()).toBe(0);
+    expect(await db.stockLogs.count()).toBe(0);
     expect(await db.expenses.count()).toBe(1);
   });
 
-  it('deducts stock atomically on direct sale and BNPL loan creation', async () => {
+  it('records stockLogs on direct sale, BNPL loan, and manual stock-out', async () => {
     await seedInitialDataIfNeeded();
     const items = await db.inventory.toArray();
     const phone = items.find((i) => i.sku === 'DV-PHN-01')!;
     const initialStock = phone.stock;
 
-    // Direct sale of 1 phone
     const sale = await recordDirectSale(
       [{ itemId: phone.id!, quantity: 1 }],
       'GCash'
@@ -85,11 +86,11 @@ describe('KitaVault IndexedDB layer', () => {
     expect(sale.netProfit).toBe(700);
     expect((await db.inventory.get(phone.id!))?.stock).toBe(initialStock - 1);
 
-    // BNPL loan of 1 phone
     const bnplLoan = await createLoanRecord(
       {
         customerName: 'Ana Reyes',
         contactNumber: '0918-000-1122',
+        customerEmail: 'ana@example.com',
         notes: 'BNPL test',
         disbursementMethod: 'Cash',
         disbursementDate: '2026-12-02',
@@ -115,8 +116,24 @@ describe('KitaVault IndexedDB layer', () => {
     );
 
     expect(bnplLoan.source).toBe('bnpl');
-    expect(bnplLoan.bnplSaleId).toBeDefined();
+    expect(bnplLoan.customerEmail).toBe('ana@example.com');
     expect((await db.inventory.get(phone.id!))?.stock).toBe(initialStock - 2);
+
+    const manualLog = await recordManualStockOut(
+      phone.id!,
+      1,
+      'Display demo unit'
+    );
+    expect(manualLog.reason).toBe('manual_out');
+    expect(manualLog.paymentMethod).toBe('N/A');
+    expect((await db.inventory.get(phone.id!))?.stock).toBe(initialStock - 3);
+
+    const phoneLogs = await db.stockLogs
+      .where('itemId')
+      .equals(phone.id!)
+      .toArray();
+    // 1 seeded BNPL + 1 direct sale + 1 BNPL + 1 manual out = 4
+    expect(phoneLogs.length).toBe(4);
   });
 
   it('marks installments paid and transitions loan status to paid when complete', async () => {
@@ -156,17 +173,19 @@ describe('KitaVault IndexedDB layer', () => {
     expect(afterTwo.status).toBe('paid');
   });
 
-  it('exports and imports complete JSON backup cleanly', async () => {
+  it('exports and imports complete JSON backup including stockLogs cleanly', async () => {
     await seedInitialDataIfNeeded();
     const json = await exportDatabaseJson();
 
     await db.loans.clear();
     await db.inventory.clear();
-    expect(await db.loans.count()).toBe(0);
+    await db.stockLogs.clear();
+    expect(await db.stockLogs.count()).toBe(0);
 
     await importDatabaseJson(json);
     expect(await db.loans.count()).toBe(2);
     expect(await db.inventory.count()).toBe(6);
+    expect(await db.stockLogs.count()).toBe(3);
     await expect(importDatabaseJson('not-json')).rejects.toThrow();
   });
 });

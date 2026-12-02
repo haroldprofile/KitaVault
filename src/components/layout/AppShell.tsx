@@ -1,95 +1,259 @@
 import type { ReactNode } from 'react';
 import {
+  Boxes,
   Calculator,
+  ClipboardList,
+  Home,
   LayoutDashboard,
+  LayoutGrid,
+  ListChecks,
   Lock,
   Receipt,
   Settings,
   ShieldCheck,
+  ShoppingBag,
   Store,
   Unlock,
+  Wallet,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import type { ActiveTab } from '../../types';
 import { PinModal } from './PinModal';
 
-const NAV_ITEMS: {
-  id: ActiveTab;
+interface NavButtonItem {
+  id: string;
   label: string;
-  shortLabel: string;
-  icon: typeof LayoutDashboard;
-}[] = [
-  { id: 'dashboard', label: 'Dashboard', shortLabel: 'Dashboard', icon: LayoutDashboard },
-  { id: 'loan', label: 'Loan Calc', shortLabel: 'Loan Calc', icon: Calculator },
-  { id: 'store', label: 'Store', shortLabel: 'Store', icon: Store },
-  { id: 'expenses', label: 'Expenses', shortLabel: 'Expenses', icon: Receipt },
-];
+  icon: typeof Home;
+  active: boolean;
+  badge?: boolean;
+  onClick: () => void;
+}
 
 export function AppShell({ children }: { children: ReactNode }) {
   const {
     isAdminMode,
     lockAdmin,
     setShowPinModal,
-    activeTab,
-    setActiveTab,
+    activeModule,
+    setActiveModule,
+    openModule,
+    loanTab,
+    setLoanTab,
+    storeTab,
+    setStoreTab,
+    expensesTab,
+    setExpensesTab,
     pendingBnplCart,
     toastMessage,
   } = useApp();
 
+  const moduleTitle =
+    activeModule === 'loan'
+      ? 'Lending & Loans'
+      : activeModule === 'store'
+        ? 'POS Mini-Store'
+        : activeModule === 'expenses'
+          ? 'Expense Tracker'
+          : activeModule === 'settings'
+            ? 'Settings'
+            : 'Premium Business Suite';
+
+  const navItems: NavButtonItem[] = (() => {
+    if (activeModule === 'loan') {
+      return [
+        {
+          id: 'loan-dash',
+          label: 'Dashboard',
+          icon: LayoutDashboard,
+          active: loanTab === 'dashboard',
+          onClick: () => setLoanTab('dashboard'),
+        },
+        {
+          id: 'loan-calc',
+          label: 'Calculator',
+          icon: Calculator,
+          active: loanTab === 'calc',
+          badge: Boolean(pendingBnplCart),
+          onClick: () => setLoanTab('calc'),
+        },
+        {
+          id: 'loan-ledger',
+          label: 'Ledger',
+          icon: ListChecks,
+          active: loanTab === 'ledger',
+          onClick: () => setLoanTab('ledger'),
+        },
+        {
+          id: 'hub',
+          label: 'Hub',
+          icon: LayoutGrid,
+          active: false,
+          onClick: () => setActiveModule('hub'),
+        },
+      ];
+    }
+
+    if (activeModule === 'store') {
+      return [
+        {
+          id: 'store-dash',
+          label: 'Dashboard',
+          icon: LayoutDashboard,
+          active: storeTab === 'dashboard',
+          onClick: () => setStoreTab('dashboard'),
+        },
+        {
+          id: 'store-pos',
+          label: 'POS',
+          icon: ShoppingBag,
+          active: storeTab === 'pos',
+          onClick: () => setStoreTab('pos'),
+        },
+        {
+          id: 'store-inv',
+          label: 'Inventory',
+          icon: Boxes,
+          active: storeTab === 'inventory',
+          onClick: () => setStoreTab('inventory'),
+        },
+        {
+          id: 'store-logs',
+          label: 'Out Logs',
+          icon: ClipboardList,
+          active: storeTab === 'logs',
+          onClick: () => setStoreTab('logs'),
+        },
+        {
+          id: 'hub',
+          label: 'Hub',
+          icon: LayoutGrid,
+          active: false,
+          onClick: () => setActiveModule('hub'),
+        },
+      ];
+    }
+
+    if (activeModule === 'expenses') {
+      return [
+        {
+          id: 'exp-dash',
+          label: 'Dashboard',
+          icon: LayoutDashboard,
+          active: expensesTab === 'dashboard',
+          onClick: () => setExpensesTab('dashboard'),
+        },
+        {
+          id: 'exp-tracker',
+          label: 'Expenses',
+          icon: Receipt,
+          active: expensesTab === 'tracker',
+          onClick: () => setExpensesTab('tracker'),
+        },
+        {
+          id: 'hub',
+          label: 'Hub',
+          icon: LayoutGrid,
+          active: false,
+          onClick: () => setActiveModule('hub'),
+        },
+      ];
+    }
+
+    return [
+      {
+        id: 'hub',
+        label: 'Home Hub',
+        icon: Home,
+        active: activeModule === 'hub',
+        onClick: () => setActiveModule('hub'),
+      },
+      {
+        id: 'loan',
+        label: 'Lending',
+        icon: Calculator,
+        active: false,
+        badge: Boolean(pendingBnplCart),
+        onClick: () => openModule('loan'),
+      },
+      {
+        id: 'store',
+        label: 'Store',
+        icon: Store,
+        active: false,
+        onClick: () => openModule('store'),
+      },
+      {
+        id: 'expenses',
+        label: 'Expenses',
+        icon: Wallet,
+        active: false,
+        onClick: () => openModule('expenses'),
+      },
+    ];
+  })();
+
   return (
-    <div className="min-h-screen bg-surface-canvas pb-24 text-slate-900 md:pb-10">
-      {/* Top MariBank-inspired Deep Sea Teal Header */}
-      <header className="sticky top-0 z-30 bg-brand-primary text-white shadow-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
+    <div className="min-h-screen bg-surface-canvas pb-24 text-brand-primary md:pb-10">
+      {/* Midnight Navy Header (Premium Financial Trust) */}
+      <header className="pt-safe sticky top-0 z-30 border-b border-white/10 bg-brand-primary text-white shadow-md">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-3 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
-              onClick={() => setActiveTab('dashboard')}
-              className="flex items-center gap-2.5 text-left"
+              onClick={() => setActiveModule('hub')}
+              className="flex items-center gap-2.5 text-left active:scale-[0.98]"
             >
-              <img
-                src="/icon.svg"
-                alt="KitaVault"
-                className="h-9 w-9 rounded-xl shadow-xs"
-              />
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-lg font-extrabold tracking-tight">
-                    KitaVault
-                  </span>
-                  <span className="hidden rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-emerald-300 uppercase sm:inline-block">
-                    Offline Ready
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white p-1 shadow-xs ring-1 ring-brand-gold/40">
+                <img
+                  src="/logo-mark.png"
+                  alt="KitaVault"
+                  className="h-full w-full object-contain"
+                />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-lg font-extrabold tracking-tight text-white">
+                    Kita<span className="text-brand-emerald">Vault</span>
                   </span>
                 </div>
-                <p className="hidden text-[11px] text-slate-300 sm:block">
-                  Micro-Lending, POS & Finance
+                <p className="hidden truncate text-[11px] font-medium text-slate-300 sm:block">
+                  {moduleTitle}
                 </p>
               </div>
             </button>
 
-            {/* Desktop Nav */}
+            {activeModule !== 'hub' && (
+              <button
+                type="button"
+                onClick={() => setActiveModule('hub')}
+                className="ml-1 hidden items-center gap-1 rounded-lg border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] font-bold text-brand-gold transition-colors hover:bg-white/20 sm:inline-flex"
+              >
+                <LayoutGrid className="h-3 w-3" />
+                Switch Module
+              </button>
+            )}
+
+            {/* Desktop Contextual Workspace Nav */}
             <nav
               aria-label="Primary"
-              className="ml-6 hidden items-center gap-1 md:flex"
+              className="ml-4 hidden items-center gap-1 md:flex"
             >
-              {NAV_ITEMS.map((item) => {
+              {navItems.map((item) => {
                 const Icon = item.icon;
-                const active = activeTab === item.id;
                 return (
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => setActiveTab(item.id)}
-                    className={`relative flex items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-semibold transition-all duration-150 ${
-                      active
-                        ? 'bg-white text-brand-primary shadow-xs'
+                    onClick={item.onClick}
+                    className={`relative flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-all duration-150 ${
+                      item.active
+                        ? 'bg-brand-gold text-brand-primary shadow-xs'
                         : 'text-slate-200 hover:bg-white/10 hover:text-white'
                     }`}
                   >
-                    <Icon className="h-4 w-4" />
+                    <Icon className="h-3.5 w-3.5" />
                     <span>{item.label}</span>
-                    {item.id === 'loan' && pendingBnplCart && (
-                      <span className="h-2 w-2 rounded-full bg-accent-coral" />
+                    {item.badge && (
+                      <span className="h-2 w-2 rounded-full bg-brand-emerald" />
                     )}
                   </button>
                 );
@@ -97,8 +261,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             </nav>
           </div>
 
-          <div className="flex items-center gap-2">
-            {/* Dual-Mode Security Toggle */}
+          <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
               onClick={() => {
@@ -108,15 +271,15 @@ export function AppShell({ children }: { children: ReactNode }) {
                   setShowPinModal(true);
                 }
               }}
-              className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-bold transition-all duration-150 ${
+              className={`flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-bold transition-all duration-150 active:scale-95 ${
                 isAdminMode
-                  ? 'bg-accent-emerald text-white shadow-sm hover:bg-emerald-600'
-                  : 'border border-white/20 bg-brand-secondary text-slate-100 hover:bg-white/15'
+                  ? 'bg-brand-emerald text-brand-primary shadow-sm hover:bg-emerald-400'
+                  : 'border border-brand-gold/40 bg-brand-secondary text-white hover:bg-white/15'
               }`}
               title={
                 isAdminMode
                   ? 'Click to lock into Customer Safe Mode'
-                  : 'Unlock Admin Mode with PIN'
+                  : 'Unlock Admin Mode with Biometrics or PIN'
               }
             >
               {isAdminMode ? (
@@ -126,20 +289,20 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </>
               ) : (
                 <>
-                  <ShieldCheck className="h-3.5 w-3.5 text-emerald-300" />
+                  <ShieldCheck className="h-3.5 w-3.5 text-brand-emerald" />
                   <span>Safe Mode</span>
-                  <Lock className="h-3 w-3 opacity-75" />
+                  <Lock className="h-3 w-3 text-brand-gold" />
                 </>
               )}
             </button>
 
             <button
               type="button"
-              onClick={() => setActiveTab('settings')}
+              onClick={() => setActiveModule('settings')}
               aria-label="Open Settings"
-              className={`flex h-9 w-9 items-center justify-center rounded-xl transition-colors ${
-                activeTab === 'settings'
-                  ? 'bg-accent-coral text-white'
+              className={`flex h-9 w-9 items-center justify-center rounded-xl transition-colors active:scale-95 ${
+                activeModule === 'settings'
+                  ? 'bg-brand-gold text-brand-primary'
                   : 'bg-white/10 text-slate-200 hover:bg-white/20 hover:text-white'
               }`}
             >
@@ -152,36 +315,42 @@ export function AppShell({ children }: { children: ReactNode }) {
       {/* Main Content */}
       <main className="mx-auto max-w-6xl px-4 py-5 sm:px-6">{children}</main>
 
-      {/* Mobile Bottom Navigation Bar (4 Tabs) */}
+      {/* Android-Responsive Bottom Contextual Nav */}
       <nav
         aria-label="Mobile Navigation"
-        className="fixed right-0 bottom-0 left-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur-md md:hidden"
+        className="pb-safe fixed right-0 bottom-0 left-0 z-30 border-t border-slate-200 bg-white/95 shadow-[0_-4px_20px_rgba(11,31,68,0.06)] backdrop-blur-md md:hidden"
       >
-        <div className="mx-auto grid max-w-md grid-cols-4">
-          {NAV_ITEMS.map((item) => {
+        <div
+          className="mx-auto grid max-w-lg"
+          style={{
+            gridTemplateColumns: `repeat(${navItems.length}, minmax(0, 1fr))`,
+          }}
+        >
+          {navItems.map((item) => {
             const Icon = item.icon;
-            const active = activeTab === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setActiveTab(item.id)}
-                className={`relative flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-semibold transition-colors ${
-                  active
+                onClick={item.onClick}
+                className={`relative flex min-h-[56px] flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-bold transition-colors active:scale-95 ${
+                  item.active
                     ? 'text-brand-primary'
-                    : 'text-slate-500 hover:text-slate-800'
+                    : 'text-slate-500 hover:text-brand-primary'
                 }`}
               >
                 <div
-                  className={`flex h-8 w-12 items-center justify-center rounded-full transition-colors ${
-                    active ? 'bg-brand-primary/10 text-brand-primary' : ''
+                  className={`flex h-7 w-11 items-center justify-center rounded-full transition-colors ${
+                    item.active
+                      ? 'bg-brand-primary text-brand-gold shadow-xs'
+                      : ''
                   }`}
                 >
-                  <Icon className="h-5 w-5" />
+                  <Icon className="h-4 w-4" />
                 </div>
-                <span>{item.shortLabel}</span>
-                {item.id === 'loan' && pendingBnplCart && (
-                  <span className="absolute top-2 right-5 h-2 w-2 rounded-full bg-accent-coral" />
+                <span className="truncate">{item.label}</span>
+                {item.badge && (
+                  <span className="absolute top-2 right-4 h-2 w-2 rounded-full bg-brand-emerald" />
                 )}
               </button>
             );
@@ -191,7 +360,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       {/* Toast Feedback */}
       {toastMessage && (
-        <div className="fixed right-4 bottom-20 z-40 rounded-xl bg-brand-primary px-4 py-2.5 text-sm font-semibold text-white shadow-lg md:bottom-6">
+        <div className="animate-fade-up fixed right-4 bottom-20 z-40 rounded-xl border border-brand-gold/40 bg-brand-primary px-4 py-2.5 text-xs font-bold text-white shadow-xl md:bottom-6">
           {toastMessage}
         </div>
       )}

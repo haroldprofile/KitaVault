@@ -4,6 +4,9 @@ const SETTINGS_STORAGE_KEY = 'kitavault_settings_v1';
 
 export const DEFAULT_SETTINGS: AppSettings = {
   adminPin: '1234',
+  adminEmail: '',
+  biometricsEnabled: true,
+  biometricsAutoPrompt: false,
   defaultBaseRate: 3,
   defaultMarkupRate: 3,
   defaultProcessingFeeType: 'percent',
@@ -65,7 +68,8 @@ export function loadSettings(): AppSettings {
           ? parsed.enabledTerms
           : [...DEFAULT_SETTINGS.enabledTerms],
       expenseCategories:
-        Array.isArray(parsed.expenseCategories) && parsed.expenseCategories.length > 0
+        Array.isArray(parsed.expenseCategories) &&
+        parsed.expenseCategories.length > 0
           ? parsed.expenseCategories
           : structuredClone(DEFAULT_SETTINGS.expenseCategories),
     };

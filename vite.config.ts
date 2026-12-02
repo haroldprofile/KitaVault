@@ -9,19 +9,19 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icon.svg'],
+      includeAssets: ['logo-mark.png', 'icon.svg'],
       manifest: {
         name: 'KitaVault — Micro-Lending, POS Store & Finance Suite',
         short_name: 'KitaVault',
         description: 'Offline-first micro-lending, POS retail store with BNPL, and budget tracker.',
-        theme_color: '#0B3B49',
-        background_color: '#F4F7F8',
+        theme_color: '#0B1F44',
+        background_color: '#F8FAFC',
         display: 'standalone',
         icons: [
           {
-            src: 'icon.svg',
-            sizes: 'any',
-            type: 'image/svg+xml',
+            src: 'logo-mark.png',
+            sizes: '512x512',
+            type: 'image/png',
             purpose: 'any maskable',
           },
         ],

@@ -10,13 +10,14 @@ import type {
   ProcessingFeeType,
   SaleLineItem,
   SaleRecord,
+  StockLogRecord,
   StoreCategory,
 } from '../types';
 import {
+  addMonthsToIsoDate,
   calculateLoan,
   round2,
   toLocalIsoDate,
-  addMonthsToIsoDate,
 } from '../utils/calculations';
 import { loadSettings, saveSettings } from '../utils/settings';
 
@@ -26,6 +27,7 @@ export class KitaVaultDB extends Dexie {
   inventory!: EntityTable<InventoryItem, 'id'>;
   sales!: EntityTable<SaleRecord, 'id'>;
   expenses!: EntityTable<ExpenseRecord, 'id'>;
+  stockLogs!: EntityTable<StockLogRecord, 'id'>;
 
   constructor(name = 'KitaVaultDB') {
     super(name);
@@ -36,6 +38,14 @@ export class KitaVaultDB extends Dexie {
       sales: '++id, createdAt, paymentType',
       expenses: '++id, date, category, scope',
     });
+    this.version(2).stores({
+      loans: '++id, loanCode, status, createdAt, customerName',
+      categories: '++id, &name',
+      inventory: '++id, categoryId, sku, name',
+      sales: '++id, createdAt, paymentType',
+      expenses: '++id, date, category, scope',
+      stockLogs: '++id, itemId, reason, paymentMethod, createdAt',
+    });
   }
 }
 
@@ -45,16 +55,16 @@ const SEED_FLAG_KEY = 'kitavault_seeded_v1';
 
 export const DEFAULT_STORE_CATEGORIES: StoreCategory[] = [
   { name: 'Food', icon: 'utensils', color: '#F59E0B' },
-  { name: 'Clothes', icon: 'shirt', color: '#0F4C5C' },
-  { name: 'Devices', icon: 'smartphone', color: '#6366F1' },
-  { name: 'General', icon: 'package', color: '#10B981' },
+  { name: 'Clothes', icon: 'shirt', color: '#0B1F44' },
+  { name: 'Devices', icon: 'smartphone', color: '#059669' },
+  { name: 'General', icon: 'package', color: '#64748B' },
 ];
 
 export async function ensureDefaultCategories(): Promise<StoreCategory[]> {
   const existing = await db.categories.toArray();
   if (existing.length > 0) return existing;
-  await db.categories.bulkPut(DEFAULT_STORE_CATEGORIES).catch(async () => {
-    // Ignore unique index race; read back existing categories
+  await db.categories.bulkPut(DEFAULT_STORE_CATEGORIES).catch(() => {
+    // Ignore unique index race; read back below
   });
   return db.categories.toArray();
 }
@@ -72,6 +82,41 @@ export function seedInitialDataIfNeeded(): Promise<void> {
 async function runSeedInitialData(): Promise<void> {
   if (localStorage.getItem(SEED_FLAG_KEY) === '1') {
     await ensureDefaultCategories();
+    // Backfill sample stockLogs once for existing v1 users upgrading to v2
+    const logCount = await db.stockLogs.count();
+    if (logCount === 0) {
+      const sampleSales = await db.sales.toArray();
+      if (sampleSales.length > 0) {
+        const backfilled: StockLogRecord[] = [];
+        for (const s of sampleSales) {
+          for (const item of s.items) {
+            backfilled.push({
+              itemId: item.itemId,
+              itemName: item.name,
+              sku: item.sku,
+              quantityOut: item.quantity,
+              reason: s.paymentType === 'bnpl' ? 'bnpl_sale' : 'direct_sale',
+              paymentMethod:
+                s.paymentType === 'bnpl'
+                  ? 'BNPL Installment'
+                  : (s.paymentMethod as PaymentMethod),
+              unitCost: item.unitCost,
+              unitPrice: item.unitPrice,
+              revenue: item.lineTotal,
+              netProfit: item.lineProfit,
+              referenceCode: s.saleCode,
+              notes:
+                s.paymentType === 'bnpl' ? 'Store BNPL Sale' : 'Direct POS Sale',
+              createdAt: s.createdAt,
+              isSample: s.isSample,
+            });
+          }
+        }
+        if (backfilled.length > 0) {
+          await db.stockLogs.bulkAdd(backfilled);
+        }
+      }
+    }
     return;
   }
 
@@ -168,9 +213,9 @@ async function runSeedInitialData(): Promise<void> {
     { allKeys: true }
   );
 
+  const coffeeId = Number(itemIds[0]);
   const phoneId = Number(itemIds[4]);
   const powerBankId = Number(itemIds[5]);
-  const coffeeId = Number(itemIds[0]);
 
   // Sample direct store sale
   await db.sales.add({
@@ -216,6 +261,7 @@ async function runSeedInitialData(): Promise<void> {
     loanCode: 'KV-2026-001',
     customerName: 'Maria Santos',
     contactNumber: '0917-555-0142',
+    customerEmail: 'maria.santos@example.com',
     notes: 'Sari-sari store working capital expansion',
     disbursementMethod: 'MariBank',
     disbursementDate: lastMonth,
@@ -280,6 +326,7 @@ async function runSeedInitialData(): Promise<void> {
     loanCode: 'KV-2026-002',
     customerName: 'Juan Dela Cruz',
     contactNumber: '0998-555-0891',
+    customerEmail: 'juan.delacruz@example.com',
     notes: 'Device BNPL bundle',
     disbursementMethod: 'Cash',
     disbursementDate: today,
@@ -296,6 +343,58 @@ async function runSeedInitialData(): Promise<void> {
   });
 
   await db.sales.update(Number(bnplSaleId), { loanId: Number(loan2Id) });
+
+  // Sample outbound stock logs matching sample sales
+  await db.stockLogs.bulkAdd([
+    {
+      itemId: coffeeId,
+      itemName: 'Specialty Brewed Coffee Pack (250g)',
+      sku: 'FD-COF-01',
+      quantityOut: 2,
+      reason: 'direct_sale',
+      paymentMethod: 'GCash',
+      unitCost: 180,
+      unitPrice: 280,
+      revenue: 560,
+      netProfit: 200,
+      referenceCode: 'SL-2026-001',
+      notes: 'Direct POS Sale',
+      createdAt: nowIso,
+      isSample: true,
+    },
+    {
+      itemId: phoneId,
+      itemName: 'Redmi A3 Smartphone (64GB)',
+      sku: 'DV-PHN-01',
+      quantityOut: 1,
+      reason: 'bnpl_sale',
+      paymentMethod: 'BNPL Installment',
+      unitCost: 3800,
+      unitPrice: 4500,
+      revenue: 4500,
+      netProfit: 700,
+      referenceCode: 'KV-2026-002',
+      notes: 'BNPL Installment for Juan Dela Cruz',
+      createdAt: nowIso,
+      isSample: true,
+    },
+    {
+      itemId: powerBankId,
+      itemName: '20,000mAh Fast Power Bank',
+      sku: 'DV-PWB-02',
+      quantityOut: 1,
+      reason: 'bnpl_sale',
+      paymentMethod: 'BNPL Installment',
+      unitCost: 620,
+      unitPrice: 990,
+      revenue: 990,
+      netProfit: 370,
+      referenceCode: 'KV-2026-002',
+      notes: 'BNPL Installment for Juan Dela Cruz',
+      createdAt: nowIso,
+      isSample: true,
+    },
+  ]);
 
   // Sample weekly/monthly expenses
   await db.expenses.bulkAdd([
@@ -347,12 +446,13 @@ async function runSeedInitialData(): Promise<void> {
 export async function clearSampleData(): Promise<void> {
   await db.transaction(
     'rw',
-    [db.loans, db.inventory, db.sales, db.expenses],
+    [db.loans, db.inventory, db.sales, db.expenses, db.stockLogs],
     async () => {
       await db.loans.filter((l) => l.isSample === true).delete();
       await db.inventory.filter((i) => i.isSample === true).delete();
       await db.sales.filter((s) => s.isSample === true).delete();
       await db.expenses.filter((e) => e.isSample === true).delete();
+      await db.stockLogs.filter((log) => log.isSample === true).delete();
     }
   );
   localStorage.setItem(SEED_FLAG_KEY, '1');
@@ -379,68 +479,140 @@ export async function recordDirectSale(
     throw new Error('Cart is empty.');
   }
 
-  return db.transaction('rw', [db.inventory, db.sales], async () => {
-    const lineItems: SaleLineItem[] = [];
-    let totalRevenue = 0;
-    let totalCogs = 0;
+  return db.transaction(
+    'rw',
+    [db.inventory, db.sales, db.stockLogs],
+    async () => {
+      const nowIso = new Date().toISOString();
+      const saleCode = makeCode('SL');
+      const lineItems: SaleLineItem[] = [];
+      const logs: StockLogRecord[] = [];
+      let totalRevenue = 0;
+      let totalCogs = 0;
 
-    for (const entry of cartItems) {
-      if (entry.quantity <= 0) {
-        throw new Error('Quantity must be greater than zero.');
+      for (const entry of cartItems) {
+        if (entry.quantity <= 0) {
+          throw new Error('Quantity must be greater than zero.');
+        }
+        const item = await db.inventory.get(entry.itemId);
+        if (!item) {
+          throw new Error(`Inventory item #${entry.itemId} not found.`);
+        }
+        if (item.stock < entry.quantity) {
+          throw new Error(
+            `Insufficient stock for ${item.name} (available: ${item.stock}).`
+          );
+        }
+
+        await db.inventory.update(entry.itemId, {
+          stock: item.stock - entry.quantity,
+          updatedAt: nowIso,
+        });
+
+        const lineTotal = round2(item.sellingPrice * entry.quantity);
+        const lineCogs = round2(item.costPrice * entry.quantity);
+        const lineProfit = round2(lineTotal - lineCogs);
+
+        totalRevenue = round2(totalRevenue + lineTotal);
+        totalCogs = round2(totalCogs + lineCogs);
+
+        lineItems.push({
+          itemId: entry.itemId,
+          name: item.name,
+          sku: item.sku,
+          quantity: entry.quantity,
+          unitCost: item.costPrice,
+          unitPrice: item.sellingPrice,
+          lineTotal,
+          lineProfit,
+        });
+
+        logs.push({
+          itemId: entry.itemId,
+          itemName: item.name,
+          sku: item.sku,
+          quantityOut: entry.quantity,
+          reason: 'direct_sale',
+          paymentMethod,
+          unitCost: item.costPrice,
+          unitPrice: item.sellingPrice,
+          revenue: lineTotal,
+          netProfit: lineProfit,
+          referenceCode: saleCode,
+          notes: `Direct POS Sale (${paymentMethod})`,
+          createdAt: nowIso,
+        });
       }
-      const item = await db.inventory.get(entry.itemId);
-      if (!item) {
-        throw new Error(`Inventory item #${entry.itemId} not found.`);
-      }
-      if (item.stock < entry.quantity) {
-        throw new Error(
-          `Insufficient stock for ${item.name} (available: ${item.stock}).`
-        );
-      }
 
-      await db.inventory.update(entry.itemId, {
-        stock: item.stock - entry.quantity,
-        updatedAt: new Date().toISOString(),
-      });
+      const sale: SaleRecord = {
+        saleCode,
+        items: lineItems,
+        totalRevenue,
+        totalCogs,
+        netProfit: round2(totalRevenue - totalCogs),
+        paymentType: 'direct',
+        paymentMethod,
+        createdAt: nowIso,
+      };
 
-      const lineTotal = round2(item.sellingPrice * entry.quantity);
-      const lineCogs = round2(item.costPrice * entry.quantity);
-      const lineProfit = round2(lineTotal - lineCogs);
+      const id = await db.sales.add(sale);
+      await db.stockLogs.bulkAdd(logs);
+      return { ...sale, id: Number(id) };
+    }
+  );
+}
 
-      totalRevenue = round2(totalRevenue + lineTotal);
-      totalCogs = round2(totalCogs + lineCogs);
+export async function recordManualStockOut(
+  itemId: number,
+  quantity: number,
+  notes: string
+): Promise<StockLogRecord> {
+  if (quantity <= 0) {
+    throw new Error('Quantity must be greater than zero.');
+  }
 
-      lineItems.push({
-        itemId: entry.itemId,
-        name: item.name,
-        sku: item.sku,
-        quantity: entry.quantity,
-        unitCost: item.costPrice,
-        unitPrice: item.sellingPrice,
-        lineTotal,
-        lineProfit,
-      });
+  return db.transaction('rw', [db.inventory, db.stockLogs], async () => {
+    const item = await db.inventory.get(itemId);
+    if (!item) {
+      throw new Error('Inventory item not found.');
+    }
+    if (item.stock < quantity) {
+      throw new Error(
+        `Insufficient stock for ${item.name} (available: ${item.stock}).`
+      );
     }
 
-    const sale: SaleRecord = {
-      saleCode: makeCode('SL'),
-      items: lineItems,
-      totalRevenue,
-      totalCogs,
-      netProfit: round2(totalRevenue - totalCogs),
-      paymentType: 'direct',
-      paymentMethod,
-      createdAt: new Date().toISOString(),
+    const nowIso = new Date().toISOString();
+    await db.inventory.update(itemId, {
+      stock: item.stock - quantity,
+      updatedAt: nowIso,
+    });
+
+    const log: StockLogRecord = {
+      itemId,
+      itemName: item.name,
+      sku: item.sku,
+      quantityOut: quantity,
+      reason: 'manual_out',
+      paymentMethod: 'N/A',
+      unitCost: item.costPrice,
+      unitPrice: item.sellingPrice,
+      revenue: 0,
+      netProfit: 0,
+      referenceCode: makeCode('OUT'),
+      notes: notes.trim() || 'Manual stock-out / adjustment',
+      createdAt: nowIso,
     };
 
-    const id = await db.sales.add(sale);
-    return { ...sale, id: Number(id) };
+    const id = await db.stockLogs.add(log);
+    return { ...log, id: Number(id) };
   });
 }
 
 export interface CreateLoanInput {
   customerName: string;
   contactNumber: string;
+  customerEmail?: string;
   notes: string;
   disbursementMethod: PaymentMethod;
   disbursementDate: string;
@@ -470,99 +642,123 @@ export async function createLoanRecord(
     disbursementDate: input.disbursementDate,
   });
 
-  return db.transaction('rw', [db.loans, db.inventory, db.sales], async () => {
-    const nowIso = new Date().toISOString();
-    let bnplSaleId: number | undefined;
-    let verifiedBnplItems: BnplLineItem[] | undefined;
+  return db.transaction(
+    'rw',
+    [db.loans, db.inventory, db.sales, db.stockLogs],
+    async () => {
+      const nowIso = new Date().toISOString();
+      const loanCode = makeCode('KV');
+      let bnplSaleId: number | undefined;
+      let verifiedBnplItems: BnplLineItem[] | undefined;
 
-    if (bnplItems && bnplItems.length > 0) {
-      const saleLines: SaleLineItem[] = [];
-      let totalRevenue = 0;
-      let totalCogs = 0;
-      verifiedBnplItems = [];
+      if (bnplItems && bnplItems.length > 0) {
+        const saleLines: SaleLineItem[] = [];
+        const logs: StockLogRecord[] = [];
+        let totalRevenue = 0;
+        let totalCogs = 0;
+        verifiedBnplItems = [];
 
-      for (const bItem of bnplItems) {
-        const inv = await db.inventory.get(bItem.itemId);
-        if (!inv) {
-          throw new Error(`Store item "${bItem.name}" no longer exists.`);
+        for (const bItem of bnplItems) {
+          const inv = await db.inventory.get(bItem.itemId);
+          if (!inv) {
+            throw new Error(`Store item "${bItem.name}" no longer exists.`);
+          }
+          if (inv.stock < bItem.quantity) {
+            throw new Error(
+              `Insufficient stock for ${inv.name} (available: ${inv.stock}).`
+            );
+          }
+
+          await db.inventory.update(bItem.itemId, {
+            stock: inv.stock - bItem.quantity,
+            updatedAt: nowIso,
+          });
+
+          const lineTotal = round2(inv.sellingPrice * bItem.quantity);
+          const lineCogs = round2(inv.costPrice * bItem.quantity);
+          const lineProfit = round2(lineTotal - lineCogs);
+
+          totalRevenue = round2(totalRevenue + lineTotal);
+          totalCogs = round2(totalCogs + lineCogs);
+
+          verifiedBnplItems.push({
+            itemId: bItem.itemId,
+            name: inv.name,
+            sku: inv.sku,
+            quantity: bItem.quantity,
+            unitCost: inv.costPrice,
+            unitPrice: inv.sellingPrice,
+          });
+
+          saleLines.push({
+            itemId: bItem.itemId,
+            name: inv.name,
+            sku: inv.sku,
+            quantity: bItem.quantity,
+            unitCost: inv.costPrice,
+            unitPrice: inv.sellingPrice,
+            lineTotal,
+            lineProfit,
+          });
+
+          logs.push({
+            itemId: bItem.itemId,
+            itemName: inv.name,
+            sku: inv.sku,
+            quantityOut: bItem.quantity,
+            reason: 'bnpl_sale',
+            paymentMethod: 'BNPL Installment',
+            unitCost: inv.costPrice,
+            unitPrice: inv.sellingPrice,
+            revenue: lineTotal,
+            netProfit: lineProfit,
+            referenceCode: loanCode,
+            notes: `BNPL Installment for ${input.customerName.trim()}`,
+            createdAt: nowIso,
+          });
         }
-        if (inv.stock < bItem.quantity) {
-          throw new Error(
-            `Insufficient stock for ${inv.name} (available: ${inv.stock}).`
-          );
-        }
 
-        await db.inventory.update(bItem.itemId, {
-          stock: inv.stock - bItem.quantity,
-          updatedAt: nowIso,
+        const saleId = await db.sales.add({
+          saleCode: makeCode('SL'),
+          items: saleLines,
+          totalRevenue,
+          totalCogs,
+          netProfit: round2(totalRevenue - totalCogs),
+          paymentType: 'bnpl',
+          paymentMethod: 'Installment',
+          createdAt: nowIso,
         });
-
-        const lineTotal = round2(inv.sellingPrice * bItem.quantity);
-        const lineCogs = round2(inv.costPrice * bItem.quantity);
-        const lineProfit = round2(lineTotal - lineCogs);
-
-        totalRevenue = round2(totalRevenue + lineTotal);
-        totalCogs = round2(totalCogs + lineCogs);
-
-        verifiedBnplItems.push({
-          itemId: bItem.itemId,
-          name: inv.name,
-          sku: inv.sku,
-          quantity: bItem.quantity,
-          unitCost: inv.costPrice,
-          unitPrice: inv.sellingPrice,
-        });
-
-        saleLines.push({
-          itemId: bItem.itemId,
-          name: inv.name,
-          sku: inv.sku,
-          quantity: bItem.quantity,
-          unitCost: inv.costPrice,
-          unitPrice: inv.sellingPrice,
-          lineTotal,
-          lineProfit,
-        });
+        await db.stockLogs.bulkAdd(logs);
+        bnplSaleId = Number(saleId);
       }
 
-      const saleId = await db.sales.add({
-        saleCode: makeCode('SL'),
-        items: saleLines,
-        totalRevenue,
-        totalCogs,
-        netProfit: round2(totalRevenue - totalCogs),
-        paymentType: 'bnpl',
-        paymentMethod: 'Installment',
+      const loan: Loan = {
+        loanCode,
+        customerName: input.customerName.trim(),
+        contactNumber: input.contactNumber.trim(),
+        customerEmail: input.customerEmail?.trim() || undefined,
+        notes: input.notes.trim(),
+        disbursementMethod: input.disbursementMethod,
+        disbursementDate: input.disbursementDate,
+        ...calc,
+        interestType: input.interestType,
+        processingFeeType: input.processingFeeType,
+        processingFeeValue: input.processingFeeValue,
+        status: 'active',
+        source: bnplSaleId ? 'bnpl' : 'cash',
+        bnplSaleId,
+        bnplItems: verifiedBnplItems,
         createdAt: nowIso,
-      });
-      bnplSaleId = Number(saleId);
+      };
+
+      const loanId = await db.loans.add(loan);
+      if (bnplSaleId !== undefined) {
+        await db.sales.update(bnplSaleId, { loanId: Number(loanId) });
+      }
+
+      return { ...loan, id: Number(loanId) };
     }
-
-    const loan: Loan = {
-      loanCode: makeCode('KV'),
-      customerName: input.customerName.trim(),
-      contactNumber: input.contactNumber.trim(),
-      notes: input.notes.trim(),
-      disbursementMethod: input.disbursementMethod,
-      disbursementDate: input.disbursementDate,
-      ...calc,
-      interestType: input.interestType,
-      processingFeeType: input.processingFeeType,
-      processingFeeValue: input.processingFeeValue,
-      status: 'active',
-      source: bnplSaleId ? 'bnpl' : 'cash',
-      bnplSaleId,
-      bnplItems: verifiedBnplItems,
-      createdAt: nowIso,
-    };
-
-    const loanId = await db.loans.add(loan);
-    if (bnplSaleId !== undefined) {
-      await db.sales.update(bnplSaleId, { loanId: Number(loanId) });
-    }
-
-    return { ...loan, id: Number(loanId) };
-  });
+  );
 }
 
 export async function toggleInstallmentPaid(
@@ -617,20 +813,23 @@ export interface KitaVaultBackup {
     inventory: InventoryItem[];
     sales: SaleRecord[];
     expenses: ExpenseRecord[];
+    stockLogs?: StockLogRecord[];
   };
 }
 
 export async function exportDatabaseJson(): Promise<string> {
-  const [loans, categories, inventory, sales, expenses] = await Promise.all([
-    db.loans.toArray(),
-    db.categories.toArray(),
-    db.inventory.toArray(),
-    db.sales.toArray(),
-    db.expenses.toArray(),
-  ]);
+  const [loans, categories, inventory, sales, expenses, stockLogs] =
+    await Promise.all([
+      db.loans.toArray(),
+      db.categories.toArray(),
+      db.inventory.toArray(),
+      db.sales.toArray(),
+      db.expenses.toArray(),
+      db.stockLogs.toArray(),
+    ]);
 
   const backup: KitaVaultBackup = {
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
     settings: loadSettings(),
     data: {
@@ -639,6 +838,7 @@ export async function exportDatabaseJson(): Promise<string> {
       inventory,
       sales,
       expenses,
+      stockLogs,
     },
   };
 
@@ -670,7 +870,7 @@ export async function importDatabaseJson(rawJson: string): Promise<AppSettings> 
 
   await db.transaction(
     'rw',
-    [db.loans, db.categories, db.inventory, db.sales, db.expenses],
+    [db.loans, db.categories, db.inventory, db.sales, db.expenses, db.stockLogs],
     async () => {
       await Promise.all([
         db.loans.clear(),
@@ -678,6 +878,7 @@ export async function importDatabaseJson(rawJson: string): Promise<AppSettings> 
         db.inventory.clear(),
         db.sales.clear(),
         db.expenses.clear(),
+        db.stockLogs.clear(),
       ]);
 
       if (parsed.data.categories.length > 0) {
@@ -696,6 +897,9 @@ export async function importDatabaseJson(rawJson: string): Promise<AppSettings> 
       }
       if (parsed.data.expenses.length > 0) {
         await db.expenses.bulkAdd(parsed.data.expenses);
+      }
+      if (Array.isArray(parsed.data.stockLogs) && parsed.data.stockLogs.length > 0) {
+        await db.stockLogs.bulkAdd(parsed.data.stockLogs);
       }
     }
   );

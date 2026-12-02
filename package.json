@@ -12,10 +12,12 @@
   },
   "dependencies": {
     "@capacitor/android": "^8.6.3",
+    "@capacitor/camera": "^8.2.7",
     "@capacitor/core": "^8.6.3",
     "@capacitor/filesystem": "^8.1.6",
     "@capacitor/share": "^8.0.3",
     "@capacitor/status-bar": "^8.0.4",
+    "@capgo/capacitor-native-biometric": "^8.9.3",
     "@fontsource/plus-jakarta-sans": "^5.2.8",
     "dexie": "^4.0.11",
     "dexie-react-hooks": "^1.1.7",

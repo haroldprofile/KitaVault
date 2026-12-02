@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Camera,
   Edit3,
+  ImageIcon,
   PackagePlus,
   Trash2,
   X,
@@ -10,6 +12,7 @@ import { useApp } from '../../context/AppContext';
 import { db } from '../../db/database';
 import type { InventoryItem, StoreCategory } from '../../types';
 import { formatPHP, round2 } from '../../utils/calculations';
+import { captureProductPhoto } from '../../utils/nativeCamera';
 import { renderCategoryIcon } from './CategoryModal';
 
 interface ItemFormState {
@@ -20,6 +23,7 @@ interface ItemFormState {
   sellingPrice: string;
   stock: string;
   lowStockThreshold: string;
+  imageDataUrl?: string;
 }
 
 export function InventoryManager({
@@ -32,6 +36,7 @@ export function InventoryManager({
   const { isAdminMode, settings, showToast } = useApp();
   const [modalOpen, setModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<InventoryItem | null>(null);
+  const [capturingPhoto, setCapturingPhoto] = useState(false);
   const [form, setForm] = useState<ItemFormState>({
     name: '',
     categoryId: categories[0]?.id ?? 1,
@@ -40,6 +45,7 @@ export function InventoryManager({
     sellingPrice: '',
     stock: '10',
     lowStockThreshold: String(settings.defaultLowStockThreshold),
+    imageDataUrl: undefined,
   });
 
   const valuation = useMemo(() => {
@@ -69,6 +75,7 @@ export function InventoryManager({
       sellingPrice: '',
       stock: '10',
       lowStockThreshold: String(settings.defaultLowStockThreshold),
+      imageDataUrl: undefined,
     });
     setModalOpen(true);
   };
@@ -83,8 +90,21 @@ export function InventoryManager({
       sellingPrice: String(item.sellingPrice),
       stock: String(item.stock),
       lowStockThreshold: String(item.lowStockThreshold),
+      imageDataUrl: item.imageDataUrl,
     });
     setModalOpen(true);
+  };
+
+  const handleCapturePhoto = async () => {
+    setCapturingPhoto(true);
+    try {
+      const dataUrl = await captureProductPhoto();
+      if (dataUrl) {
+        setForm((prev) => ({ ...prev, imageDataUrl: dataUrl }));
+      }
+    } finally {
+      setCapturingPhoto(false);
+    }
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -102,6 +122,7 @@ export function InventoryManager({
         0,
         Math.floor(Number(form.lowStockThreshold) || 0)
       ),
+      imageDataUrl: form.imageDataUrl,
       updatedAt: new Date().toISOString(),
     };
 
@@ -125,7 +146,7 @@ export function InventoryManager({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="animate-fade-up space-y-4">
       {/* Valuation Bar */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
@@ -158,7 +179,7 @@ export function InventoryManager({
               <p className="text-[11px] font-semibold text-emerald-800 uppercase">
                 Potential Margin
               </p>
-              <p className="mt-1 text-lg font-extrabold text-emerald-700 tabular-nums">
+              <p className="mt-1 text-lg font-extrabold text-brand-emerald-dark tabular-nums">
                 {formatPHP(valuation.potentialProfit)}
               </p>
             </div>
@@ -170,14 +191,14 @@ export function InventoryManager({
         <button
           type="button"
           onClick={openAdd}
-          className="flex items-center gap-2 rounded-xl bg-accent-coral px-4 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-accent-coral-hover"
+          className="flex min-h-[42px] items-center gap-2 rounded-xl bg-brand-gold px-4 py-2.5 text-xs font-extrabold text-brand-primary shadow-xs hover:bg-brand-gold-hover active:scale-95"
         >
           <PackagePlus className="h-4 w-4" />
           Add Inventory Item
         </button>
       </div>
 
-      {/* Inventory Table / Cards */}
+      {/* Inventory Table */}
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
@@ -191,7 +212,7 @@ export function InventoryManager({
                 )}
                 <th className="px-4 py-3 text-right">Selling Price</th>
                 {isAdminMode && (
-                  <th className="px-4 py-3 text-right text-emerald-700">
+                  <th className="px-4 py-3 text-right text-brand-emerald-dark">
                     Unit Profit
                   </th>
                 )}
@@ -217,11 +238,26 @@ export function InventoryManager({
                   return (
                     <tr key={item.id} className="hover:bg-slate-50/70">
                       <td className="px-4 py-3">
-                        <div className="font-bold text-slate-900">
-                          {item.name}
-                        </div>
-                        <div className="text-[11px] text-slate-400">
-                          SKU: {item.sku}
+                        <div className="flex items-center gap-3">
+                          {item.imageDataUrl ? (
+                            <img
+                              src={item.imageDataUrl}
+                              alt={item.name}
+                              className="h-10 w-10 shrink-0 rounded-xl border border-slate-200 object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-400">
+                              <ImageIcon className="h-4 w-4" />
+                            </div>
+                          )}
+                          <div>
+                            <div className="font-bold text-brand-primary">
+                              {item.name}
+                            </div>
+                            <div className="text-[11px] text-slate-400">
+                              SKU: {item.sku}
+                            </div>
+                          </div>
                         </div>
                       </td>
                       <td className="px-4 py-3">
@@ -244,7 +280,7 @@ export function InventoryManager({
                               ? 'bg-red-100 text-red-700'
                               : isLow
                                 ? 'bg-amber-100 text-amber-800'
-                                : 'bg-emerald-50 text-emerald-700'
+                                : 'bg-emerald-50 text-brand-emerald-dark'
                           }`}
                         >
                           {isLow && <AlertTriangle className="h-3 w-3" />}
@@ -256,11 +292,11 @@ export function InventoryManager({
                           {formatPHP(item.costPrice)}
                         </td>
                       )}
-                      <td className="px-4 py-3 text-right font-bold text-slate-900 tabular-nums">
+                      <td className="px-4 py-3 text-right font-bold text-brand-primary tabular-nums">
                         {formatPHP(item.sellingPrice)}
                       </td>
                       {isAdminMode && (
-                        <td className="px-4 py-3 text-right font-bold text-emerald-700 tabular-nums">
+                        <td className="px-4 py-3 text-right font-bold text-brand-emerald-dark tabular-nums">
                           {formatPHP(unitProfit)}
                         </td>
                       )}
@@ -295,19 +331,19 @@ export function InventoryManager({
         </div>
       </div>
 
-      {/* Add/Edit Item Modal */}
+      {/* Add/Edit Item Modal with Product Photo Capture */}
       {modalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
         >
           <form
             onSubmit={handleSave}
-            className="w-full max-w-md space-y-3.5 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl"
+            className="animate-fade-up max-h-[92vh] w-full max-w-md space-y-3.5 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-base font-bold text-slate-900">
+              <h3 className="text-base font-bold text-brand-primary">
                 {editingItem ? 'Edit Inventory Item' : 'Add Inventory Item'}
               </h3>
               <button
@@ -317,6 +353,47 @@ export function InventoryManager({
               >
                 <X className="h-4 w-4" />
               </button>
+            </div>
+
+            {/* Camera / Product Photo Section */}
+            <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+              {form.imageDataUrl ? (
+                <img
+                  src={form.imageDataUrl}
+                  alt="Product preview"
+                  className="h-16 w-16 shrink-0 rounded-xl border border-slate-200 object-cover"
+                />
+              ) : (
+                <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white text-slate-400">
+                  <ImageIcon className="h-6 w-6" />
+                </div>
+              )}
+              <div className="flex flex-1 flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={capturingPhoto}
+                  onClick={handleCapturePhoto}
+                  className="flex items-center gap-1.5 rounded-xl bg-brand-primary px-3 py-2 text-xs font-bold text-white hover:bg-brand-secondary disabled:opacity-60"
+                >
+                  <Camera className="h-3.5 w-3.5 text-brand-gold" />
+                  {capturingPhoto
+                    ? 'Opening...'
+                    : form.imageDataUrl
+                      ? 'Retake Photo'
+                      : 'Capture / Upload Photo'}
+                </button>
+                {form.imageDataUrl && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setForm((prev) => ({ ...prev, imageDataUrl: undefined }))
+                    }
+                    className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-600 hover:text-red-600"
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
             </div>
 
             <div>
@@ -367,7 +444,7 @@ export function InventoryManager({
             <div className="grid grid-cols-2 gap-3">
               {isAdminMode && (
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-emerald-700">
+                  <label className="mb-1 block text-xs font-semibold text-brand-emerald-dark">
                     Cost Price (Admin Only)
                   </label>
                   <input
@@ -442,7 +519,7 @@ export function InventoryManager({
               </button>
               <button
                 type="submit"
-                className="rounded-xl bg-accent-coral px-5 py-2 text-xs font-bold text-white hover:bg-accent-coral-hover"
+                className="rounded-xl bg-brand-gold px-5 py-2 text-xs font-extrabold text-brand-primary hover:bg-brand-gold-hover"
               >
                 Save Item
               </button>

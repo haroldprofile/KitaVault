@@ -1,38 +1,29 @@
 import { AppProvider, useApp } from './context/AppContext';
 import { AppShell } from './components/layout/AppShell';
-import { DashboardView } from './components/dashboard/DashboardView';
+import { SplashScreen } from './components/layout/SplashScreen';
+import { HomeHub } from './components/hub/HomeHub';
 import { LoanModule } from './components/loan/LoanModule';
 import { StoreModule } from './components/store/StoreModule';
 import { ExpensesModule } from './components/expenses/ExpensesModule';
 import { SettingsView } from './components/settings/SettingsView';
 
 function MainRouter() {
-  const { activeTab, isDbReady } = useApp();
+  const { activeModule, isDbReady, showSplash } = useApp();
 
-  if (!isDbReady) {
-    return (
-      <div className="flex min-h-[60vh] items-center justify-center">
-        <div className="rounded-2xl border border-slate-200 bg-white px-6 py-4 text-sm font-semibold text-brand-primary shadow-xs">
-          Loading KitaVault offline vault...
-        </div>
-      </div>
-    );
-  }
-
-  switch (activeTab) {
-    case 'dashboard':
-      return <DashboardView />;
-    case 'loan':
-      return <LoanModule />;
-    case 'store':
-      return <StoreModule />;
-    case 'expenses':
-      return <ExpensesModule />;
-    case 'settings':
-      return <SettingsView />;
-    default:
-      return <DashboardView />;
-  }
+  return (
+    <>
+      <SplashScreen visible={showSplash} />
+      {isDbReady && (
+        <>
+          {activeModule === 'hub' && <HomeHub />}
+          {activeModule === 'loan' && <LoanModule />}
+          {activeModule === 'store' && <StoreModule />}
+          {activeModule === 'expenses' && <ExpensesModule />}
+          {activeModule === 'settings' && <SettingsView />}
+        </>
+      )}
+    </>
+  );
 }
 
 export default function App() {

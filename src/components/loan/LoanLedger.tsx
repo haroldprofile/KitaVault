@@ -6,14 +6,24 @@ import {
   ChevronUp,
   Circle,
   FileText,
+  Receipt,
   Search,
   Trash2,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { db, toggleInstallmentPaid } from '../../db/database';
 import type { Loan, PaymentMethod } from '../../types';
-import { formatPercent, formatPHP, round2, toLocalIsoDate } from '../../utils/calculations';
+import {
+  formatPercent,
+  formatPHP,
+  round2,
+  toLocalIsoDate,
+} from '../../utils/calculations';
 import { LoanReceiptModal, type ReceiptData } from './LoanReceiptModal';
+import {
+  PaymentReceiptModal,
+  type PaymentReceiptData,
+} from './PaymentReceiptModal';
 
 const PAYMENT_METHODS: PaymentMethod[] = ['MariBank', 'GCash', 'Maya', 'Cash'];
 
@@ -34,6 +44,8 @@ export function LoanLedger() {
     Record<string, PaymentMethod>
   >({});
   const [receiptLoan, setReceiptLoan] = useState<ReceiptData | null>(null);
+  const [paymentReceipt, setPaymentReceipt] =
+    useState<PaymentReceiptData | null>(null);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -62,11 +74,18 @@ export function LoanLedger() {
       toLocalIsoDate(),
       method
     );
-    showToast(
-      !currentlyPaid
-        ? `Installment #${index} marked PAID (${updated.status === 'paid' ? 'Loan Fully Paid!' : 'Recorded'})`
-        : `Installment #${index} reverted to DUE`
-    );
+
+    if (!currentlyPaid) {
+      showToast(
+        `Installment #${index} marked PAID (${updated.status === 'paid' ? 'Loan Fully Paid!' : 'Recorded'})`
+      );
+      const paidInst = updated.installments.find((i) => i.index === index);
+      if (paidInst) {
+        setPaymentReceipt({ loan: updated, installment: paidInst });
+      }
+    } else {
+      showToast(`Installment #${index} reverted to DUE`);
+    }
   };
 
   const handleDeleteLoan = async (loan: Loan) => {
@@ -79,7 +98,7 @@ export function LoanLedger() {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="animate-fade-up space-y-4">
       {/* Filter Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
         <div className="flex items-center gap-1.5">
@@ -88,9 +107,9 @@ export function LoanLedger() {
               key={tab}
               type="button"
               onClick={() => setStatusFilter(tab)}
-              className={`rounded-xl px-3.5 py-1.5 text-xs font-bold capitalize transition-colors ${
+              className={`min-h-[36px] rounded-xl px-3.5 py-1.5 text-xs font-bold capitalize transition-colors ${
                 statusFilter === tab
-                  ? 'bg-brand-primary text-white'
+                  ? 'bg-brand-primary text-brand-gold'
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
               }`}
             >
@@ -145,26 +164,26 @@ export function LoanLedger() {
                     }
                     className="flex flex-1 items-center gap-3 text-left"
                   >
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-primary/10 text-xs font-extrabold text-brand-primary">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-primary text-xs font-extrabold text-brand-gold">
                       {paidCount}/{loan.months}
                     </div>
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-bold text-slate-900">
+                        <span className="font-bold text-brand-primary">
                           {loan.customerName}
                         </span>
                         <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
                           {loan.loanCode}
                         </span>
                         {loan.source === 'bnpl' && (
-                          <span className="rounded-md bg-orange-100 px-2 py-0.5 text-[11px] font-bold text-orange-700">
+                          <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
                             BNPL
                           </span>
                         )}
                         <span
                           className={`rounded-full px-2 py-0.5 text-[11px] font-bold uppercase ${
                             loan.status === 'paid'
-                              ? 'bg-emerald-100 text-emerald-700'
+                              ? 'bg-emerald-100 text-brand-emerald-dark'
                               : 'bg-sky-100 text-brand-primary'
                           }`}
                         >
@@ -182,7 +201,7 @@ export function LoanLedger() {
                   <div className="flex items-center gap-2">
                     {isAdminMode && (
                       <div className="hidden text-right sm:block">
-                        <p className="text-[11px] font-semibold text-emerald-700 tabular-nums">
+                        <p className="text-[11px] font-semibold text-brand-emerald-dark tabular-nums">
                           Earned: {formatPHP(realizedMarkup)}
                         </p>
                         <p className="text-[11px] text-slate-400 tabular-nums">
@@ -200,7 +219,7 @@ export function LoanLedger() {
                           ),
                         })
                       }
-                      className="flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                      className="flex min-h-[36px] items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-brand-primary hover:bg-slate-50"
                     >
                       <FileText className="h-3.5 w-3.5" />
                       Receipt
@@ -228,13 +247,14 @@ export function LoanLedger() {
                       <span>
                         Disbursed {loan.disbursementDate} via{' '}
                         <strong>{loan.disbursementMethod}</strong>
+                        {loan.customerEmail ? ` · ${loan.customerEmail}` : ''}
                         {loan.notes ? ` · ${loan.notes}` : ''}
                       </span>
                       {isAdminMode && (
                         <div className="flex items-center gap-3">
-                          <span className="font-bold text-emerald-700 tabular-nums">
-                            Admin Realized: {formatPHP(realizedMarkup)} | Projected:{' '}
-                            {formatPHP(projectedMarkup)}
+                          <span className="font-bold text-brand-emerald-dark tabular-nums">
+                            Admin Realized: {formatPHP(realizedMarkup)} |
+                            Projected: {formatPHP(projectedMarkup)}
                           </span>
                           <button
                             type="button"
@@ -256,7 +276,7 @@ export function LoanLedger() {
                             <th className="px-3 py-2">Due Date</th>
                             <th className="px-3 py-2 text-right">Amount</th>
                             {isAdminMode && (
-                              <th className="px-3 py-2 text-right text-emerald-700">
+                              <th className="px-3 py-2 text-right text-brand-emerald-dark">
                                 Markup Share
                               </th>
                             )}
@@ -275,17 +295,17 @@ export function LoanLedger() {
                                 <td className="px-3 py-2.5 text-slate-600 tabular-nums">
                                   {inst.dueDate}
                                 </td>
-                                <td className="px-3 py-2.5 text-right font-bold text-slate-900 tabular-nums">
+                                <td className="px-3 py-2.5 text-right font-bold text-brand-primary tabular-nums">
                                   {formatPHP(inst.amount)}
                                 </td>
                                 {isAdminMode && (
-                                  <td className="px-3 py-2.5 text-right font-semibold text-emerald-700 tabular-nums">
+                                  <td className="px-3 py-2.5 text-right font-semibold text-brand-emerald-dark tabular-nums">
                                     {formatPHP(inst.markupInterestPortion)}
                                   </td>
                                 )}
                                 <td className="px-3 py-2.5">
                                   {inst.paid ? (
-                                    <span className="text-emerald-700">
+                                    <span className="font-medium text-brand-emerald-dark">
                                       Paid {inst.paidDate} ({inst.paymentMethod})
                                     </span>
                                   ) : (
@@ -311,33 +331,51 @@ export function LoanLedger() {
                                   )}
                                 </td>
                                 <td className="px-3 py-2.5 text-right">
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      handleToggleInstallment(
-                                        loan,
-                                        inst.index,
-                                        inst.paid
-                                      )
-                                    }
-                                    className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors ${
-                                      inst.paid
-                                        ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
-                                        : 'bg-brand-primary text-white hover:bg-brand-secondary'
-                                    }`}
-                                  >
-                                    {inst.paid ? (
-                                      <>
-                                        <CheckCircle2 className="h-3.5 w-3.5" />
-                                        Paid
-                                      </>
-                                    ) : (
-                                      <>
-                                        <Circle className="h-3.5 w-3.5" />
-                                        Mark Paid
-                                      </>
+                                  <div className="inline-flex items-center gap-1.5">
+                                    {inst.paid && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setPaymentReceipt({
+                                            loan,
+                                            installment: inst,
+                                          })
+                                        }
+                                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold text-brand-primary hover:bg-slate-50"
+                                        title="View / Email Payment Receipt"
+                                      >
+                                        <Receipt className="h-3 w-3" />
+                                        Receipt
+                                      </button>
                                     )}
-                                  </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleToggleInstallment(
+                                          loan,
+                                          inst.index,
+                                          inst.paid
+                                        )
+                                      }
+                                      className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                                        inst.paid
+                                          ? 'bg-emerald-100 text-brand-emerald-dark hover:bg-emerald-200'
+                                          : 'bg-brand-primary text-brand-gold hover:bg-brand-secondary'
+                                      }`}
+                                    >
+                                      {inst.paid ? (
+                                        <>
+                                          <CheckCircle2 className="h-3.5 w-3.5" />
+                                          Paid
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Circle className="h-3.5 w-3.5" />
+                                          Mark Paid
+                                        </>
+                                      )}
+                                    </button>
+                                  </div>
                                 </td>
                               </tr>
                             );
@@ -356,6 +394,11 @@ export function LoanLedger() {
       <LoanReceiptModal
         receipt={receiptLoan}
         onClose={() => setReceiptLoan(null)}
+      />
+
+      <PaymentReceiptModal
+        data={paymentReceipt}
+        onClose={() => setPaymentReceipt(null)}
       />
     </div>
   );

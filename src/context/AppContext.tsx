@@ -6,23 +6,39 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import type { ActiveTab, AppSettings, PendingBnplCart } from '../types';
+import type {
+  ActiveModule,
+  AppSettings,
+  ExpensesSubTab,
+  LoanSubTab,
+  PendingBnplCart,
+  StoreSubTab,
+} from '../types';
 import { loadSettings, saveSettings } from '../utils/settings';
 import { seedInitialDataIfNeeded } from '../db/database';
 
 interface AppContextValue {
   isAdminMode: boolean;
   unlockAdmin: (pin: string) => boolean;
+  unlockAdminByBiometric: () => void;
   lockAdmin: () => void;
   showPinModal: boolean;
   setShowPinModal: (open: boolean) => void;
   settings: AppSettings;
   updateSettings: (next: AppSettings) => void;
-  activeTab: ActiveTab;
-  setActiveTab: (tab: ActiveTab) => void;
+  activeModule: ActiveModule;
+  setActiveModule: (mod: ActiveModule) => void;
+  loanTab: LoanSubTab;
+  setLoanTab: (tab: LoanSubTab) => void;
+  storeTab: StoreSubTab;
+  setStoreTab: (tab: StoreSubTab) => void;
+  expensesTab: ExpensesSubTab;
+  setExpensesTab: (tab: ExpensesSubTab) => void;
+  openModule: (mod: ActiveModule) => void;
   pendingBnplCart: PendingBnplCart | null;
   setPendingBnplCart: (cart: PendingBnplCart | null) => void;
   isDbReady: boolean;
+  showSplash: boolean;
   toastMessage: string | null;
   showToast: (msg: string) => void;
 }
@@ -34,15 +50,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [isAdminMode, setIsAdminMode] = useState<boolean>(false);
   const [showPinModal, setShowPinModal] = useState<boolean>(false);
   const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
-  const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
+
+  const [activeModule, setActiveModule] = useState<ActiveModule>('hub');
+  const [loanTab, setLoanTab] = useState<LoanSubTab>('dashboard');
+  const [storeTab, setStoreTab] = useState<StoreSubTab>('dashboard');
+  const [expensesTab, setExpensesTab] = useState<ExpensesSubTab>('dashboard');
+
   const [pendingBnplCart, setPendingBnplCart] = useState<PendingBnplCart | null>(
     null
   );
   const [isDbReady, setIsDbReady] = useState<boolean>(false);
+  const [minSplashDone, setMinSplashDone] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   useEffect(() => {
     let mounted = true;
+    const timer = setTimeout(() => {
+      if (mounted) setMinSplashDone(true);
+    }, 650);
+
     seedInitialDataIfNeeded()
       .catch((err) => {
         console.error('Failed to seed initial KitaVault data:', err);
@@ -52,6 +78,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       });
     return () => {
       mounted = false;
+      clearTimeout(timer);
     };
   }, []);
 
@@ -78,6 +105,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [settings.adminPin, showToast]
   );
 
+  const unlockAdminByBiometric = useCallback(() => {
+    setIsAdminMode(true);
+    setShowPinModal(false);
+    showToast('Admin Mode unlocked via Biometrics');
+  }, [showToast]);
+
   const lockAdmin = useCallback(() => {
     setIsAdminMode(false);
     showToast('Switched to Customer Safe Mode');
@@ -88,21 +121,37 @@ export function AppProvider({ children }: { children: ReactNode }) {
     saveSettings(next);
   }, []);
 
+  const openModule = useCallback((mod: ActiveModule) => {
+    setActiveModule(mod);
+    if (mod === 'loan') setLoanTab('dashboard');
+    if (mod === 'store') setStoreTab('dashboard');
+    if (mod === 'expenses') setExpensesTab('dashboard');
+  }, []);
+
   return (
     <AppContext.Provider
       value={{
         isAdminMode,
         unlockAdmin,
+        unlockAdminByBiometric,
         lockAdmin,
         showPinModal,
         setShowPinModal,
         settings,
         updateSettings,
-        activeTab,
-        setActiveTab,
+        activeModule,
+        setActiveModule,
+        loanTab,
+        setLoanTab,
+        storeTab,
+        setStoreTab,
+        expensesTab,
+        setExpensesTab,
+        openModule,
         pendingBnplCart,
         setPendingBnplCart,
         isDbReady,
+        showSplash: !isDbReady || !minSplashDone,
         toastMessage,
         showToast,
       }}

@@ -1,4 +1,8 @@
-export type ActiveTab = 'dashboard' | 'loan' | 'store' | 'expenses' | 'settings';
+export type ActiveModule = 'hub' | 'loan' | 'store' | 'expenses' | 'settings';
+
+export type LoanSubTab = 'dashboard' | 'calc' | 'ledger';
+export type StoreSubTab = 'dashboard' | 'pos' | 'inventory' | 'logs';
+export type ExpensesSubTab = 'dashboard' | 'tracker';
 
 export type PaymentMethod = 'MariBank' | 'GCash' | 'Maya' | 'Cash';
 
@@ -37,6 +41,7 @@ export interface Loan {
   loanCode: string;
   customerName: string;
   contactNumber: string;
+  customerEmail?: string;
   notes: string;
   disbursementMethod: PaymentMethod;
   disbursementDate: string; // YYYY-MM-DD
@@ -92,6 +97,7 @@ export interface InventoryItem {
   sellingPrice: number;
   stock: number;
   lowStockThreshold: number;
+  imageDataUrl?: string;
   updatedAt: string;
   isSample?: boolean;
 }
@@ -121,6 +127,27 @@ export interface SaleRecord {
   isSample?: boolean;
 }
 
+export type StockOutReason = 'direct_sale' | 'bnpl_sale' | 'manual_out';
+export type StockLogPaymentMethod = PaymentMethod | 'BNPL Installment' | 'N/A';
+
+export interface StockLogRecord {
+  id?: number;
+  itemId: number;
+  itemName: string;
+  sku: string;
+  quantityOut: number;
+  reason: StockOutReason;
+  paymentMethod: StockLogPaymentMethod;
+  unitCost: number;
+  unitPrice: number;
+  revenue: number;
+  netProfit: number;
+  referenceCode: string;
+  notes: string;
+  createdAt: string;
+  isSample?: boolean;
+}
+
 export type ExpenseScope = 'business' | 'personal';
 
 export interface ExpenseCategoryConfig {
@@ -144,6 +171,9 @@ export interface ExpenseRecord {
 
 export interface AppSettings {
   adminPin: string;
+  adminEmail: string;
+  biometricsEnabled: boolean;
+  biometricsAutoPrompt: boolean;
   defaultBaseRate: number;
   defaultMarkupRate: number;
   defaultProcessingFeeType: ProcessingFeeType;

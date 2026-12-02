@@ -1,6 +1,13 @@
 import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { PlusCircle, Trash2, TrendingUp, Wallet } from 'lucide-react';
+import {
+  LayoutDashboard,
+  PlusCircle,
+  Receipt,
+  Trash2,
+  TrendingUp,
+  Wallet,
+} from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { db } from '../../db/database';
 import type { PaymentMethod } from '../../types';
@@ -15,11 +22,13 @@ import {
   round2,
   toLocalIsoDate,
 } from '../../utils/calculations';
+import { ExpensesDashboard } from './ExpensesDashboard';
 
 const PAYMENT_SOURCES: PaymentMethod[] = ['Cash', 'MariBank', 'GCash', 'Maya'];
 
 export function ExpensesModule() {
-  const { isAdminMode, settings, showToast } = useApp();
+  const { isAdminMode, settings, expensesTab, setExpensesTab, showToast } =
+    useApp();
   const expenses = useLiveQuery(
     () => db.expenses.orderBy('date').reverse().toArray(),
     [],
@@ -153,36 +162,72 @@ export function ExpensesModule() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-extrabold text-brand-primary">
-            Budget & Expense Tracker
+            Budget & Expense Workspace
           </h1>
           <p className="text-xs text-slate-500">
             Weekly & monthly category caps with real-time spending alerts
           </p>
         </div>
 
-        <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-xs">
-          {(
-            [
-              { id: 'week', label: 'This Week' },
-              { id: 'month', label: 'This Month' },
-              { id: 'custom', label: 'Custom Range' },
-            ] as const
-          ).map((tab) => (
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-xs">
             <button
-              key={tab.id}
               type="button"
-              onClick={() => setPeriod(tab.id)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
-                period === tab.id
-                  ? 'bg-brand-primary text-white'
-                  : 'text-slate-600 hover:text-slate-900'
+              onClick={() => setExpensesTab('dashboard')}
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
+                expensesTab === 'dashboard'
+                  ? 'bg-brand-primary text-brand-gold'
+                  : 'text-slate-600 hover:text-brand-primary'
               }`}
             >
-              {tab.label}
+              <LayoutDashboard className="h-3.5 w-3.5" />
+              Dashboard
             </button>
-          ))}
+            <button
+              type="button"
+              onClick={() => setExpensesTab('tracker')}
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
+                expensesTab === 'tracker'
+                  ? 'bg-brand-primary text-brand-gold'
+                  : 'text-slate-600 hover:text-brand-primary'
+              }`}
+            >
+              <Receipt className="h-3.5 w-3.5" />
+              Log & History
+            </button>
+          </div>
+
+          {expensesTab === 'tracker' && (
+            <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-xs">
+              {(
+                [
+                  { id: 'week', label: 'This Week' },
+                  { id: 'month', label: 'This Month' },
+                  { id: 'custom', label: 'Custom Range' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setPeriod(tab.id)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
+                    period === tab.id
+                      ? 'bg-brand-primary text-brand-gold'
+                      : 'text-slate-600 hover:text-brand-primary'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
+
+      {expensesTab === 'dashboard' ? (
+        <ExpensesDashboard />
+      ) : (
+        <>
 
       {period === 'custom' && (
         <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
@@ -480,6 +525,8 @@ export function ExpensesModule() {
           </div>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }

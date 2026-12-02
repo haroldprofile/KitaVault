@@ -5,7 +5,7 @@ const config: CapacitorConfig = {
   appName: 'KitaVault',
   webDir: 'dist',
   android: {
-    backgroundColor: '#0B3B49',
+    backgroundColor: '#0B1F44',
   },
 };
 

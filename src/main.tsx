@@ -11,7 +11,7 @@ import './index.css';
 import App from './App';
 
 if (Capacitor.isNativePlatform()) {
-  StatusBar.setBackgroundColor({ color: '#0B3B49' }).catch(() => {});
+  StatusBar.setBackgroundColor({ color: '#0B1F44' }).catch(() => {});
   StatusBar.setStyle({ style: Style.Dark }).catch(() => {});
 }
 

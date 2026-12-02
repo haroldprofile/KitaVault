@@ -1,12 +1,18 @@
 @import "tailwindcss";
 
 @theme {
-  --color-brand-primary: #0B3B49;
-  --color-brand-secondary: #0F4C5C;
-  --color-accent-coral: #FF6B35;
-  --color-accent-coral-hover: #F25C2A;
-  --color-accent-emerald: #10B981;
-  --color-surface-canvas: #F4F7F8;
+  --color-brand-primary: #0B1F44;
+  --color-brand-secondary: #132C5C;
+  --color-brand-emerald: #00C896;
+  --color-brand-emerald-dark: #059669;
+  --color-brand-gold: #F4B942;
+  --color-brand-gold-hover: #E0A326;
+  --color-accent-coral: #F4B942;
+  --color-accent-coral-hover: #E0A326;
+  --color-accent-emerald: #00C896;
+  --color-surface-canvas: #F8FAFC;
+  --color-slate-support: #64748B;
+  --color-alert-red: #EF4444;
   --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
@@ -15,11 +21,63 @@
   body {
     font-family: var(--font-sans);
     background-color: var(--color-surface-canvas);
-    color: #0f172a;
+    color: #0B1F44;
     -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: contain;
   }
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+@keyframes kvFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes kvSplashPulse {
+  0%, 100% {
+    transform: scale(1);
+    filter: drop-shadow(0 8px 20px rgba(0, 200, 150, 0.25));
+  }
+  50% {
+    transform: scale(1.06);
+    filter: drop-shadow(0 12px 28px rgba(244, 185, 66, 0.35));
+  }
+}
+
+@keyframes kvShimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+.animate-fade-up {
+  animation: kvFadeUp 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-splash-pulse {
+  animation: kvSplashPulse 1.6s ease-in-out infinite;
+}
+
+.animate-shimmer {
+  animation: kvShimmer 1.2s ease-in-out infinite;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
 }

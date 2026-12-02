@@ -1,18 +1,20 @@
 import { useRef, useState } from 'react';
 import html2canvas from 'html2canvas';
-import { Download, Loader2, X } from 'lucide-react';
+import { Download, Loader2, Mail, X } from 'lucide-react';
+import { useApp } from '../../context/AppContext';
 import type {
   InstallmentRecord,
   InterestType,
   PaymentMethod,
 } from '../../types';
 import { formatPercent, formatPHP } from '../../utils/calculations';
-import { saveOrSharePng } from '../../utils/nativeExport';
+import { emailReceiptPng, saveOrSharePng } from '../../utils/nativeExport';
 
 export interface ReceiptData {
   loanCode: string;
   customerName: string;
   contactNumber: string;
+  customerEmail?: string;
   notes: string;
   disbursementMethod: PaymentMethod;
   disbursementDate: string;
@@ -37,50 +39,102 @@ export function LoanReceiptModal({
   receipt: ReceiptData | null;
   onClose: () => void;
 }) {
+  const { settings, showToast } = useApp();
   const receiptRef = useRef<HTMLDivElement>(null);
-  const [downloading, setDownloading] = useState(false);
+  const [busy, setBusy] = useState<'png' | 'email' | null>(null);
 
   if (!receipt) return null;
 
+  const capturePng = async (): Promise<string> => {
+    if (!receiptRef.current) throw new Error('Receipt unavailable');
+    const canvas = await html2canvas(receiptRef.current, {
+      scale: 2,
+      backgroundColor: '#FFFFFF',
+      useCORS: true,
+    });
+    return canvas.toDataURL('image/png');
+  };
+
   const handleDownloadPng = async () => {
-    if (!receiptRef.current) return;
-    setDownloading(true);
+    setBusy('png');
     try {
-      const canvas = await html2canvas(receiptRef.current, {
-        scale: 2,
-        backgroundColor: '#FFFFFF',
-        useCORS: true,
-      });
-      const dataUrl = canvas.toDataURL('image/png');
+      const dataUrl = await capturePng();
       await saveOrSharePng(`kitavault-receipt-${receipt.loanCode}.png`, dataUrl);
+      showToast('Loan receipt ready');
     } finally {
-      setDownloading(false);
+      setBusy(null);
+    }
+  };
+
+  const handleSendEmail = async () => {
+    setBusy('email');
+    try {
+      const dataUrl = await capturePng();
+      const body = [
+        `Dear ${receipt.customerName || 'Valued Customer'},`,
+        '',
+        `Attached is your official KitaVault Loan Disclosure & Schedule (${receipt.loanCode}).`,
+        `Principal: ${formatPHP(receipt.principal)}`,
+        `Interest Rate: ${formatPercent(receipt.combinedRate)} / month`,
+        `Term: ${receipt.months} ${receipt.months === 1 ? 'Month' : 'Months'}`,
+        `Monthly Installment: ${formatPHP(receipt.monthlyInstallment)}`,
+        `Total Repayment: ${formatPHP(receipt.totalRepayment)}`,
+        '',
+        'Thank you for choosing KitaVault!',
+      ].join('\n');
+
+      await emailReceiptPng(
+        `kitavault-receipt-${receipt.loanCode}.png`,
+        dataUrl,
+        {
+          toEmail: receipt.customerEmail,
+          adminEmail: settings.adminEmail,
+          subject: `KitaVault Loan Receipt — ${receipt.loanCode}`,
+          body,
+        }
+      );
+      showToast('Opened email client with loan receipt');
+    } finally {
+      setBusy(null);
     }
   };
 
   // STRICT CUSTOMER-SAFE RECEIPT:
-  // Uses explicit HEX inline styles inside receiptRef so html2canvas never encounters Tailwind v4 oklch() colors.
+  // Explicit HEX inline styles inside receiptRef so html2canvas never encounters Tailwind v4 oklch() colors.
   // Zero mention of Base vs Markup split anywhere in this component.
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-label="Loan Digital Receipt"
     >
-      <div className="flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
-          <h2 className="text-sm font-bold text-slate-900">
+      <div className="animate-fade-up flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-3.5">
+          <h2 className="text-sm font-bold text-brand-primary">
             Official Loan Disclosure & Receipt
           </h2>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleSendEmail}
+              disabled={busy !== null}
+              className="flex items-center gap-1.5 rounded-xl bg-brand-primary px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-brand-secondary disabled:opacity-60"
+            >
+              {busy === 'email' ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Mail className="h-3.5 w-3.5 text-brand-gold" />
+              )}
+              Email
+            </button>
             <button
               type="button"
               onClick={handleDownloadPng}
-              disabled={downloading}
-              className="flex items-center gap-1.5 rounded-xl bg-accent-coral px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-accent-coral-hover disabled:opacity-60"
+              disabled={busy !== null}
+              className="flex items-center gap-1.5 rounded-xl bg-brand-gold px-3 py-1.5 text-xs font-extrabold text-brand-primary transition-colors hover:bg-brand-gold-hover disabled:opacity-60"
             >
-              {downloading ? (
+              {busy === 'png' ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
                 <Download className="h-3.5 w-3.5" />
@@ -103,7 +157,7 @@ export function LoanReceiptModal({
             ref={receiptRef}
             style={{
               backgroundColor: '#FFFFFF',
-              color: '#0F172A',
+              color: '#0B1F44',
               border: '1px solid #CBD5E1',
               borderRadius: '16px',
               padding: '24px',
@@ -116,7 +170,7 @@ export function LoanReceiptModal({
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'flex-start',
-                borderBottom: '2px solid #0B3B49',
+                borderBottom: '2px solid #0B1F44',
                 paddingBottom: '14px',
                 marginBottom: '16px',
               }}
@@ -126,7 +180,7 @@ export function LoanReceiptModal({
                   style={{
                     fontSize: '20px',
                     fontWeight: 800,
-                    color: '#0B3B49',
+                    color: '#0B1F44',
                     letterSpacing: '-0.02em',
                   }}
                 >
@@ -141,7 +195,7 @@ export function LoanReceiptModal({
                   style={{
                     fontSize: '12px',
                     fontWeight: 700,
-                    color: '#0B3B49',
+                    color: '#0B1F44',
                   }}
                 >
                   {receipt.loanCode}
@@ -165,7 +219,7 @@ export function LoanReceiptModal({
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
                 <span style={{ color: '#64748B' }}>Borrower</span>
-                <span style={{ fontWeight: 700, color: '#0F172A' }}>
+                <span style={{ fontWeight: 700, color: '#0B1F44' }}>
                   {receipt.customerName || 'Walk-in Customer'}
                 </span>
               </div>
@@ -174,6 +228,14 @@ export function LoanReceiptModal({
                   <span style={{ color: '#64748B' }}>Contact</span>
                   <span style={{ fontWeight: 600, color: '#334155' }}>
                     {receipt.contactNumber}
+                  </span>
+                </div>
+              )}
+              {receipt.customerEmail && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
+                  <span style={{ color: '#64748B' }}>Email</span>
+                  <span style={{ fontWeight: 600, color: '#334155' }}>
+                    {receipt.customerEmail}
                   </span>
                 </div>
               )}
@@ -248,7 +310,7 @@ export function LoanReceiptModal({
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
                     <span style={{ color: '#64748B' }}>Net Proceeds Released</span>
-                    <span style={{ fontWeight: 700, color: '#0B3B49', fontVariantNumeric: 'tabular-nums' }}>
+                    <span style={{ fontWeight: 700, color: '#0B1F44', fontVariantNumeric: 'tabular-nums' }}>
                       {formatPHP(receipt.netDisbursement)}
                     </span>
                   </div>
@@ -264,14 +326,14 @@ export function LoanReceiptModal({
                   alignItems: 'center',
                 }}
               >
-                <span style={{ fontWeight: 700, color: '#0B3B49' }}>
+                <span style={{ fontWeight: 700, color: '#0B1F44' }}>
                   Monthly Installment
                 </span>
                 <span
                   style={{
                     fontSize: '18px',
                     fontWeight: 800,
-                    color: '#FF6B35',
+                    color: '#059669',
                     fontVariantNumeric: 'tabular-nums',
                   }}
                 >
@@ -289,7 +351,7 @@ export function LoanReceiptModal({
                 <span style={{ fontWeight: 600, color: '#334155' }}>
                   Total Repayment
                 </span>
-                <span style={{ fontWeight: 800, color: '#0B3B49', fontVariantNumeric: 'tabular-nums' }}>
+                <span style={{ fontWeight: 800, color: '#0B1F44', fontVariantNumeric: 'tabular-nums' }}>
                   {formatPHP(receipt.totalRepayment)}
                 </span>
               </div>
@@ -344,7 +406,7 @@ export function LoanReceiptModal({
                           padding: '6px 4px',
                           textAlign: 'right',
                           fontWeight: 700,
-                          color: inst.paid ? '#10B981' : '#64748B',
+                          color: inst.paid ? '#059669' : '#64748B',
                         }}
                       >
                         {inst.paid ? 'PAID' : 'DUE'}
@@ -365,7 +427,8 @@ export function LoanReceiptModal({
                 color: '#94A3B8',
               }}
             >
-              Generated offline by KitaVault · Keep this receipt for your payment reference
+              Generated offline by KitaVault
+              {settings.adminEmail ? ` · Contact: ${settings.adminEmail}` : ''}
             </div>
           </div>
         </div>

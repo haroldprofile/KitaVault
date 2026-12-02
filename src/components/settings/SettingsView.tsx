@@ -1,8 +1,10 @@
 import { useRef, useState } from 'react';
 import {
   Download,
+  Fingerprint,
   KeyRound,
   Lock,
+  Mail,
   Plus,
   ShieldAlert,
   Trash2,
@@ -362,19 +364,84 @@ export function SettingsView() {
           </div>
         </section>
 
-        {/* Security: Change Admin PIN */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-          <div className="flex items-center gap-2">
-            <KeyRound className="h-4 w-4 text-brand-primary" />
-            <h2 className="text-sm font-bold text-slate-900">
-              Admin Security PIN
-            </h2>
+        {/* Security: Change Admin PIN & Biometrics + Admin Email */}
+        <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+          <div>
+            <div className="flex items-center gap-2">
+              <Mail className="h-4 w-4 text-brand-primary" />
+              <h2 className="text-sm font-bold text-brand-primary">
+                Admin Email (Receipt Sender / Copy)
+              </h2>
+            </div>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Used when emailing loan & installment payment receipts to
+              customers
+            </p>
+            <input
+              type="email"
+              value={settings.adminEmail}
+              onChange={(e) =>
+                updateSettings({
+                  ...settings,
+                  adminEmail: e.target.value,
+                })
+              }
+              placeholder="admin@yourbusiness.com"
+              className="mt-2.5 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-brand-primary"
+            />
           </div>
-          <p className="mt-0.5 text-xs text-slate-500">
-            Update the 4-digit PIN used to unlock Admin Mode
-          </p>
 
-          <form onSubmit={handleChangePin} className="mt-4 space-y-3">
+          <div className="border-t border-slate-100 pt-4">
+            <div className="flex items-center gap-2">
+              <Fingerprint className="h-4 w-4 text-brand-emerald-dark" />
+              <h2 className="text-sm font-bold text-brand-primary">
+                Android Biometrics & Admin PIN
+              </h2>
+            </div>
+            <div className="mt-2.5 space-y-2 rounded-xl bg-slate-50 p-3 text-xs">
+              <label className="flex cursor-pointer items-center justify-between gap-2">
+                <span className="font-semibold text-slate-700">
+                  Enable Fingerprint / Face Unlock (Android)
+                </span>
+                <input
+                  type="checkbox"
+                  checked={settings.biometricsEnabled}
+                  onChange={(e) =>
+                    updateSettings({
+                      ...settings,
+                      biometricsEnabled: e.target.checked,
+                    })
+                  }
+                  className="h-4 w-4 accent-brand-primary"
+                />
+              </label>
+              <label className="flex cursor-pointer items-center justify-between gap-2">
+                <span className="text-slate-600">
+                  Auto-prompt Biometrics when opening Admin Unlock
+                </span>
+                <input
+                  type="checkbox"
+                  disabled={!settings.biometricsEnabled}
+                  checked={settings.biometricsAutoPrompt}
+                  onChange={(e) =>
+                    updateSettings({
+                      ...settings,
+                      biometricsAutoPrompt: e.target.checked,
+                    })
+                  }
+                  className="h-4 w-4 accent-brand-primary"
+                />
+              </label>
+            </div>
+          </div>
+
+          <form onSubmit={handleChangePin} className="space-y-3 border-t border-slate-100 pt-4">
+            <div className="flex items-center gap-2">
+              <KeyRound className="h-4 w-4 text-brand-primary" />
+              <span className="text-xs font-bold text-brand-primary">
+                Update 4-Digit Admin PIN
+              </span>
+            </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-600">
@@ -410,7 +477,7 @@ export function SettingsView() {
             )}
             <button
               type="submit"
-              className="rounded-xl bg-brand-primary px-4 py-2 text-xs font-bold text-white hover:bg-brand-secondary"
+              className="rounded-xl bg-brand-primary px-4 py-2 text-xs font-bold text-brand-gold hover:bg-brand-secondary"
             >
               Update PIN
             </button>
