@@ -53,11 +53,23 @@ export const DEFAULT_STORE_CATEGORIES: StoreCategory[] = [
 export async function ensureDefaultCategories(): Promise<StoreCategory[]> {
   const existing = await db.categories.toArray();
   if (existing.length > 0) return existing;
-  await db.categories.bulkAdd(DEFAULT_STORE_CATEGORIES);
+  await db.categories.bulkPut(DEFAULT_STORE_CATEGORIES).catch(async () => {
+    // Ignore unique index race; read back existing categories
+  });
   return db.categories.toArray();
 }
 
-export async function seedInitialDataIfNeeded(): Promise<void> {
+let activeSeedPromise: Promise<void> | null = null;
+
+export function seedInitialDataIfNeeded(): Promise<void> {
+  if (activeSeedPromise) return activeSeedPromise;
+  activeSeedPromise = runSeedInitialData().finally(() => {
+    activeSeedPromise = null;
+  });
+  return activeSeedPromise;
+}
+
+async function runSeedInitialData(): Promise<void> {
   if (localStorage.getItem(SEED_FLAG_KEY) === '1') {
     await ensureDefaultCategories();
     return;

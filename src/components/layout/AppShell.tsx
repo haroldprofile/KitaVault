@@ -61,7 +61,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     Offline Ready
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-300">
+                <p className="hidden text-[11px] text-slate-300 sm:block">
                   Micro-Lending, POS & Finance
                 </p>
               </div>
@@ -108,7 +108,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   setShowPinModal(true);
                 }
               }}
-              className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold transition-all duration-150 ${
+              className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-bold transition-all duration-150 ${
                 isAdminMode
                   ? 'bg-accent-emerald text-white shadow-sm hover:bg-emerald-600'
                   : 'border border-white/20 bg-brand-secondary text-slate-100 hover:bg-white/15'
