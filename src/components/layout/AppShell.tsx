@@ -4,7 +4,9 @@ import {
   Bell,
   Boxes,
   Calculator,
+  CheckCircle2,
   ClipboardList,
+  HardDriveDownload,
   Home,
   LayoutDashboard,
   LayoutGrid,
@@ -29,6 +31,10 @@ import {
   checkForAppUpdate,
   type UpdateCheckResult,
 } from '../../utils/appUpdater';
+import {
+  AUTOBACKUP_EVENT,
+  type AutoBackupEventDetail,
+} from '../../utils/autoBackup';
 import { NotificationDrawer } from './NotificationDrawer';
 import { PinModal } from './PinModal';
 import { UpdateModal } from './UpdateModal';
@@ -73,6 +79,32 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<
     string | null
   >(null);
+  const [autoBackupPulse, setAutoBackupPulse] = useState<
+    'saving' | 'saved' | null
+  >(null);
+
+  useEffect(() => {
+    let hideTimer: ReturnType<typeof setTimeout> | null = null;
+    const onBackupStatus = (event: Event) => {
+      const detail = (event as CustomEvent<AutoBackupEventDetail>).detail;
+      if (!detail) return;
+      if (hideTimer) clearTimeout(hideTimer);
+      if (detail.phase === 'saving') {
+        setAutoBackupPulse('saving');
+      } else if (detail.phase === 'saved') {
+        setAutoBackupPulse('saved');
+        hideTimer = setTimeout(() => setAutoBackupPulse(null), 2200);
+      } else {
+        setAutoBackupPulse(null);
+      }
+    };
+
+    window.addEventListener(AUTOBACKUP_EVENT, onBackupStatus);
+    return () => {
+      window.removeEventListener(AUTOBACKUP_EVENT, onBackupStatus);
+      if (hideTimer) clearTimeout(hideTimer);
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -490,6 +522,26 @@ export function AppShell({ children }: { children: ReactNode }) {
           })}
         </div>
       </nav>
+
+      {/* Background Offline Auto-Backup Indicator */}
+      {autoBackupPulse && (
+        <div className="animate-fade-up fixed bottom-20 left-4 z-40 flex items-center gap-2 rounded-full border border-brand-gold/40 bg-brand-primary/95 px-3.5 py-2 text-[11px] font-bold text-white shadow-xl backdrop-blur-xs md:bottom-6">
+          {autoBackupPulse === 'saving' ? (
+            <>
+              <span className="relative flex h-4 w-4 items-center justify-center">
+                <span className="animate-vault-orbit absolute inset-0 rounded-full border-2 border-transparent border-t-brand-gold border-r-brand-emerald" />
+                <HardDriveDownload className="h-2.5 w-2.5 text-brand-gold" />
+              </span>
+              <span>Auto-backing up vault...</span>
+            </>
+          ) : (
+            <>
+              <CheckCircle2 className="animate-pop-in h-4 w-4 text-brand-emerald" />
+              <span className="text-brand-emerald">Vault auto-backed up</span>
+            </>
+          )}
+        </div>
+      )}
 
       {/* Toast Feedback */}
       {toastMessage && (

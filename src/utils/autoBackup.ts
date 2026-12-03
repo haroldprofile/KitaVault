@@ -8,12 +8,28 @@ export const LATEST_FILENAME = 'KitaVault-AutoBackup-latest.json';
 export const META_STORAGE_KEY = 'kitavault_autobackup_meta_v1';
 export const WEB_SNAPSHOT_KEY = 'kitavault_autobackup_latest_v1';
 export const MAX_DAILY_BACKUPS = 7;
+export const AUTOBACKUP_EVENT = 'kitavault:autobackup-status';
 
 export interface AutoBackupMeta {
   lastBackupAt: string;
   location: string;
   sizeBytes: number;
   dailyFile?: string;
+}
+
+export interface AutoBackupEventDetail {
+  phase: 'saving' | 'saved' | 'error';
+  meta?: AutoBackupMeta;
+}
+
+function emitAutoBackupEvent(detail: AutoBackupEventDetail): void {
+  try {
+    if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(AUTOBACKUP_EVENT, { detail }));
+    }
+  } catch {
+    // Ignore custom event dispatch issues in non-DOM test environments
+  }
 }
 
 function getByteLength(text: string): number {
@@ -66,6 +82,7 @@ async function pruneOldDailyBackups(): Promise<void> {
 }
 
 export async function runAutoBackup(): Promise<AutoBackupMeta | null> {
+  emitAutoBackupEvent({ phase: 'saving' });
   try {
     const json = await exportDatabaseJson();
     const sizeBytes = getByteLength(json);
@@ -96,6 +113,7 @@ export async function runAutoBackup(): Promise<AutoBackupMeta | null> {
         try {
           localStorage.setItem(WEB_SNAPSHOT_KEY, json);
         } catch {
+          emitAutoBackupEvent({ phase: 'error' });
           return null;
         }
       }
@@ -103,6 +121,7 @@ export async function runAutoBackup(): Promise<AutoBackupMeta | null> {
       try {
         localStorage.setItem(WEB_SNAPSHOT_KEY, json);
       } catch {
+        emitAutoBackupEvent({ phase: 'error' });
         return null;
       }
     }
@@ -114,8 +133,10 @@ export async function runAutoBackup(): Promise<AutoBackupMeta | null> {
       dailyFile: Capacitor.isNativePlatform() ? dailyFile : undefined,
     };
     saveAutoBackupMeta(meta);
+    emitAutoBackupEvent({ phase: 'saved', meta });
     return meta;
   } catch {
+    emitAutoBackupEvent({ phase: 'error' });
     return null;
   }
 }

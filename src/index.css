@@ -62,6 +62,55 @@
   }
 }
 
+@keyframes kvOrbit {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes kvOrbitReverse {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes kvRipple {
+  0% {
+    transform: scale(0.82);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+}
+
+@keyframes kvPopIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.55);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes kvFloat {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
 .animate-fade-up {
   animation: kvFadeUp 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
@@ -72,6 +121,26 @@
 
 .animate-shimmer {
   animation: kvShimmer 1.2s ease-in-out infinite;
+}
+
+.animate-vault-orbit {
+  animation: kvOrbit 2.4s linear infinite;
+}
+
+.animate-vault-orbit-reverse {
+  animation: kvOrbitReverse 3.6s linear infinite;
+}
+
+.animate-vault-ripple {
+  animation: kvRipple 1.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.animate-pop-in {
+  animation: kvPopIn 380ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.animate-vault-float {
+  animation: kvFloat 2.2s ease-in-out infinite;
 }
 
 .pb-safe {

@@ -38,6 +38,14 @@ import {
 import { toLocalIsoDate } from '../../utils/calculations';
 import { saveOrShareJson } from '../../utils/nativeExport';
 import { UpdateModal } from '../layout/UpdateModal';
+import {
+  VaultActionOverlay,
+  type VaultActionOverlayProps,
+} from '../layout/VaultActionOverlay';
+
+function waitMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 export function SettingsView() {
   const {
@@ -68,6 +76,8 @@ export function SettingsView() {
   );
   const [updateModalData, setUpdateModalData] =
     useState<UpdateCheckResult | null>(null);
+  const [vaultOverlay, setVaultOverlay] =
+    useState<VaultActionOverlayProps | null>(null);
 
   const handleToggleTerm = (term: number) => {
     const exists = settings.enabledTerms.includes(term);
@@ -116,21 +126,62 @@ export function SettingsView() {
   };
 
   const handleExportJson = async () => {
-    const json = await exportDatabaseJson();
-    await saveOrShareJson(`kitavault-backup-${toLocalIsoDate()}.json`, json);
-    showToast('Database backup exported');
+    setBackupError(null);
+    setVaultOverlay({
+      open: true,
+      mode: 'backup',
+      phase: 'working',
+      subtitle: 'Packaging loans, POS inventory & notes...',
+    });
+    try {
+      const [json] = await Promise.all([exportDatabaseJson(), waitMs(750)]);
+      const sizeKb = (json.length / 1024).toFixed(1);
+      setVaultOverlay({
+        open: true,
+        mode: 'backup',
+        phase: 'done',
+        detail: `${sizeKb} KB ready to export`,
+      });
+      await waitMs(750);
+      setVaultOverlay(null);
+      await saveOrShareJson(`kitavault-backup-${toLocalIsoDate()}.json`, json);
+      showToast('Database backup exported');
+    } catch (err) {
+      setVaultOverlay(null);
+      setBackupError(
+        err instanceof Error ? err.message : 'Failed to export backup file.'
+      );
+    }
   };
 
   const handleImportJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
     setBackupError(null);
     const file = e.target.files?.[0];
     if (!file) return;
+    setVaultOverlay({
+      open: true,
+      mode: 'restore',
+      phase: 'working',
+      subtitle: `Restoring ${file.name}...`,
+    });
     try {
       const text = await file.text();
-      const restoredSettings = await importDatabaseJson(text);
+      const [restoredSettings] = await Promise.all([
+        importDatabaseJson(text),
+        waitMs(750),
+      ]);
       updateSettings(restoredSettings);
+      setVaultOverlay({
+        open: true,
+        mode: 'restore',
+        phase: 'done',
+        detail: file.name,
+      });
+      await waitMs(950);
+      setVaultOverlay(null);
       showToast('Database restored from backup');
     } catch (err) {
+      setVaultOverlay(null);
       setBackupError(
         err instanceof Error ? err.message : 'Failed to restore backup file.'
       );
@@ -154,12 +205,27 @@ export function SettingsView() {
   const handleRunAutoBackupNow = async () => {
     setBackupError(null);
     setRunningAutoBackup(true);
+    setVaultOverlay({
+      open: true,
+      mode: 'backup',
+      phase: 'working',
+      subtitle: 'Writing rolling offline vault snapshot...',
+    });
     try {
-      const meta = await runAutoBackup();
+      const [meta] = await Promise.all([runAutoBackup(), waitMs(750)]);
       if (meta) {
         setAutoBackupMeta(meta);
+        setVaultOverlay({
+          open: true,
+          mode: 'backup',
+          phase: 'done',
+          detail: `${(meta.sizeBytes / 1024).toFixed(1)} KB • ${meta.location}`,
+        });
+        await waitMs(950);
+        setVaultOverlay(null);
         showToast('Offline auto-backup saved');
       } else {
+        setVaultOverlay(null);
         setBackupError('Could not save offline auto-backup snapshot.');
       }
     } finally {
@@ -176,11 +242,26 @@ export function SettingsView() {
     ) {
       return;
     }
-    const res = await restoreLastAutoBackup();
+    setVaultOverlay({
+      open: true,
+      mode: 'restore',
+      phase: 'working',
+      subtitle: 'Restoring latest offline snapshot...',
+    });
+    const [res] = await Promise.all([restoreLastAutoBackup(), waitMs(750)]);
     if (res.ok) {
       if (res.settings) updateSettings(res.settings);
+      setVaultOverlay({
+        open: true,
+        mode: 'restore',
+        phase: 'done',
+        detail: 'Auto-backup snapshot restored',
+      });
+      await waitMs(950);
+      setVaultOverlay(null);
       showToast('Restored from last offline auto-backup');
     } else {
+      setVaultOverlay(null);
       setBackupError(res.error || 'No offline auto-backup snapshot found.');
     }
   };
@@ -897,7 +978,19 @@ export function SettingsView() {
           </button>
         </div>
 
-        {updateResult && updateResult.status !== 'update-available' && (
+        {checkingUpdate && (
+          <div className="mt-3 overflow-hidden rounded-xl border border-brand-primary/15 bg-brand-primary/5 p-3">
+            <div className="flex items-center gap-2 text-xs font-bold text-brand-primary">
+              <span className="h-2.5 w-2.5 animate-ping rounded-full bg-brand-emerald" />
+              <span>Checking GitHub Releases for {GITHUB_REPO}...</span>
+            </div>
+            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+              <div className="animate-shimmer h-full w-1/2 rounded-full bg-gradient-to-r from-brand-emerald via-brand-gold to-brand-emerald" />
+            </div>
+          </div>
+        )}
+
+        {!checkingUpdate && updateResult && updateResult.status !== 'update-available' && (
           <div className="mt-3">
             {updateResult.status === 'up-to-date' && (
               <div className="flex items-center gap-2 rounded-xl bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-700">
@@ -939,6 +1032,8 @@ export function SettingsView() {
         update={updateModalData}
         onDismiss={() => setUpdateModalData(null)}
       />
+
+      {vaultOverlay && <VaultActionOverlay {...vaultOverlay} />}
     </div>
   );
 }
