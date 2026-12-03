@@ -174,6 +174,8 @@ export interface AppSettings {
   adminEmail: string;
   biometricsEnabled: boolean;
   biometricsAutoPrompt: boolean;
+  notificationsEnabled: boolean;
+  paymentAlertDaysAhead: number;
   defaultBaseRate: number;
   defaultMarkupRate: number;
   defaultProcessingFeeType: ProcessingFeeType;

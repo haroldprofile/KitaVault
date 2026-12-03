@@ -1,5 +1,7 @@
-import type { ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
 import {
+  Bell,
   Boxes,
   Calculator,
   ClipboardList,
@@ -17,6 +19,12 @@ import {
   Wallet,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { db } from '../../db/database';
+import {
+  computeAdminNotifications,
+  pushAdminNotifications,
+} from '../../utils/notifications';
+import { NotificationDrawer } from './NotificationDrawer';
 import { PinModal } from './PinModal';
 
 interface NavButtonItem {
@@ -44,7 +52,40 @@ export function AppShell({ children }: { children: ReactNode }) {
     setExpensesTab,
     pendingBnplCart,
     toastMessage,
+    settings,
   } = useApp();
+
+  const loans = useLiveQuery(() => db.loans.toArray(), [], []);
+  const inventory = useLiveQuery(() => db.inventory.toArray(), [], []);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [dismissedIds, setDismissedIds] = useState<Set<string>>(new Set());
+
+  const adminAlerts = useMemo(() => {
+    if (!isAdminMode || !settings.notificationsEnabled) return [];
+    return computeAdminNotifications(
+      loans,
+      inventory,
+      settings.paymentAlertDaysAhead
+    );
+  }, [
+    isAdminMode,
+    settings.notificationsEnabled,
+    settings.paymentAlertDaysAhead,
+    loans,
+    inventory,
+  ]);
+
+  const unreadAlertsCount = useMemo(
+    () => adminAlerts.filter((a) => !dismissedIds.has(a.id)).length,
+    [adminAlerts, dismissedIds]
+  );
+
+  useEffect(() => {
+    if (!isAdminMode || !settings.notificationsEnabled || adminAlerts.length === 0) {
+      return;
+    }
+    pushAdminNotifications(adminAlerts, false).catch(() => {});
+  }, [isAdminMode, settings.notificationsEnabled, adminAlerts]);
 
   const moduleTitle =
     activeModule === 'loan'
@@ -195,7 +236,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="min-h-screen bg-surface-canvas pb-24 text-brand-primary md:pb-10">
       {/* Midnight Navy Header (Premium Financial Trust) */}
       <header className="pt-safe sticky top-0 z-30 border-b border-white/10 bg-brand-primary text-white shadow-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-3 sm:px-6">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
@@ -261,7 +302,23 @@ export function AppShell({ children }: { children: ReactNode }) {
             </nav>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {isAdminMode && (
+              <button
+                type="button"
+                onClick={() => setNotifOpen(true)}
+                aria-label="Open Admin Notifications"
+                className="relative flex h-9 w-9 items-center justify-center rounded-xl bg-white/10 text-slate-100 transition-colors hover:bg-white/20 active:scale-95"
+              >
+                <Bell className="h-4 w-4 text-brand-gold" />
+                {unreadAlertsCount > 0 && (
+                  <span className="absolute -top-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-alert-red px-1 text-[10px] font-extrabold text-white tabular-nums">
+                    {unreadAlertsCount > 9 ? '9+' : unreadAlertsCount}
+                  </span>
+                )}
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => {
@@ -271,7 +328,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   setShowPinModal(true);
                 }
               }}
-              className={`flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-bold transition-all duration-150 active:scale-95 ${
+              className={`flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1.5 text-xs font-bold transition-all duration-150 active:scale-95 sm:px-3 ${
                 isAdminMode
                   ? 'bg-brand-emerald text-brand-primary shadow-sm hover:bg-emerald-400'
                   : 'border border-brand-gold/40 bg-brand-secondary text-white hover:bg-white/15'
@@ -285,7 +342,9 @@ export function AppShell({ children }: { children: ReactNode }) {
               {isAdminMode ? (
                 <>
                   <Unlock className="h-3.5 w-3.5" />
-                  <span>Admin Unlocked</span>
+                  <span>
+                    Admin<span className="hidden sm:inline"> Unlocked</span>
+                  </span>
                 </>
               ) : (
                 <>
@@ -366,6 +425,16 @@ export function AppShell({ children }: { children: ReactNode }) {
       )}
 
       <PinModal />
+
+      <NotificationDrawer
+        open={notifOpen}
+        onClose={() => setNotifOpen(false)}
+        alerts={adminAlerts}
+        dismissedIds={dismissedIds}
+        onDismissAll={() =>
+          setDismissedIds(new Set(adminAlerts.map((a) => a.id)))
+        }
+      />
     </div>
   );
 }

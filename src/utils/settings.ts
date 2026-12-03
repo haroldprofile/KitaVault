@@ -7,6 +7,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   adminEmail: '',
   biometricsEnabled: true,
   biometricsAutoPrompt: false,
+  notificationsEnabled: true,
+  paymentAlertDaysAhead: 3,
   defaultBaseRate: 3,
   defaultMarkupRate: 3,
   defaultProcessingFeeType: 'percent',

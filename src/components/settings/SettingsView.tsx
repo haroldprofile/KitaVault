@@ -432,6 +432,45 @@ export function SettingsView() {
                   className="h-4 w-4 accent-brand-primary"
                 />
               </label>
+              <label className="flex cursor-pointer items-center justify-between gap-2 border-t border-slate-200/70 pt-2">
+                <span className="font-semibold text-slate-700">
+                  Enable Payment Due & Low-Stock Admin Alerts
+                </span>
+                <input
+                  type="checkbox"
+                  checked={settings.notificationsEnabled}
+                  onChange={(e) =>
+                    updateSettings({
+                      ...settings,
+                      notificationsEnabled: e.target.checked,
+                    })
+                  }
+                  className="h-4 w-4 accent-brand-primary"
+                />
+              </label>
+              {settings.notificationsEnabled && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-600">
+                    Notify Upcoming Payments (days ahead)
+                  </span>
+                  <input
+                    type="number"
+                    min="0"
+                    max="30"
+                    value={settings.paymentAlertDaysAhead}
+                    onChange={(e) =>
+                      updateSettings({
+                        ...settings,
+                        paymentAlertDaysAhead: Math.max(
+                          0,
+                          Math.min(30, Number(e.target.value) || 0)
+                        ),
+                      })
+                    }
+                    className="w-16 rounded-lg border border-slate-200 bg-white px-2 py-1 text-right text-xs font-bold tabular-nums"
+                  />
+                </div>
+              )}
             </div>
           </div>
 
