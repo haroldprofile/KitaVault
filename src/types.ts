@@ -183,6 +183,7 @@ export interface AppSettings {
   biometricsAutoPrompt: boolean;
   notificationsEnabled: boolean;
   paymentAlertDaysAhead: number;
+  autoBackupEnabled: boolean;
   defaultBaseRate: number;
   defaultMarkupRate: number;
   defaultProcessingFeeType: ProcessingFeeType;

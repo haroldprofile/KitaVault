@@ -25,8 +25,13 @@ import {
   computeAdminNotifications,
   pushAdminNotifications,
 } from '../../utils/notifications';
+import {
+  checkForAppUpdate,
+  type UpdateCheckResult,
+} from '../../utils/appUpdater';
 import { NotificationDrawer } from './NotificationDrawer';
 import { PinModal } from './PinModal';
+import { UpdateModal } from './UpdateModal';
 
 interface NavButtonItem {
   id: string;
@@ -63,6 +68,33 @@ export function AppShell({ children }: { children: ReactNode }) {
   const externalLoans = useLiveQuery(() => db.externalLoans.toArray(), [], []);
   const [notifOpen, setNotifOpen] = useState(false);
   const [dismissedIds, setDismissedIds] = useState<Set<string>>(new Set());
+  const [availableUpdate, setAvailableUpdate] =
+    useState<UpdateCheckResult | null>(null);
+  const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<
+    string | null
+  >(null);
+
+  useEffect(() => {
+    let active = true;
+    const timer = setTimeout(() => {
+      checkForAppUpdate({ force: false })
+        .then((res) => {
+          if (
+            active &&
+            res.status === 'update-available' &&
+            res.latestVersion &&
+            res.latestVersion !== dismissedUpdateVersion
+          ) {
+            setAvailableUpdate(res);
+          }
+        })
+        .catch(() => {});
+    }, 2500);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [dismissedUpdateVersion]);
 
   const adminAlerts = useMemo(() => {
     if (!isAdminMode || !settings.notificationsEnabled) return [];
@@ -476,6 +508,14 @@ export function AppShell({ children }: { children: ReactNode }) {
         onDismissAll={() =>
           setDismissedIds(new Set(adminAlerts.map((a) => a.id)))
         }
+      />
+
+      <UpdateModal
+        update={availableUpdate}
+        onDismiss={(version) => {
+          if (version) setDismissedUpdateVersion(version);
+          setAvailableUpdate(null);
+        }}
       />
     </div>
   );

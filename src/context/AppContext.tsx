@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -16,7 +17,8 @@ import type {
   StoreSubTab,
 } from '../types';
 import { loadSettings, saveSettings } from '../utils/settings';
-import { seedInitialDataIfNeeded } from '../db/database';
+import { db, seedInitialDataIfNeeded } from '../db/database';
+import { runAutoBackup } from '../utils/autoBackup';
 
 interface AppContextValue {
   isAdminMode: boolean;
@@ -67,6 +69,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [isDbReady, setIsDbReady] = useState<boolean>(false);
   const [minSplashDone, setMinSplashDone] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const autoBackupEnabledRef = useRef<boolean>(settings.autoBackupEnabled);
+  autoBackupEnabledRef.current = settings.autoBackupEnabled;
 
   useEffect(() => {
     let mounted = true;
@@ -86,6 +90,60 @@ export function AppProvider({ children }: { children: ReactNode }) {
       clearTimeout(timer);
     };
   }, []);
+
+  useEffect(() => {
+    if (!isDbReady) return;
+
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+    if (autoBackupEnabledRef.current) {
+      runAutoBackup().catch(() => {});
+    }
+
+    const scheduleBackup = () => {
+      if (!autoBackupEnabledRef.current) return;
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        if (autoBackupEnabledRef.current) {
+          runAutoBackup().catch(() => {});
+        }
+      }, 15000);
+    };
+
+    const watchedTables = [
+      db.loans,
+      db.inventory,
+      db.sales,
+      db.expenses,
+      db.stockLogs,
+      db.externalLoans,
+      db.personalNotes,
+    ];
+
+    const onCreating = () => {
+      scheduleBackup();
+    };
+    const onUpdating = () => {
+      scheduleBackup();
+    };
+    const onDeleting = () => {
+      scheduleBackup();
+    };
+
+    for (const table of watchedTables) {
+      table.hook('creating', onCreating);
+      table.hook('updating', onUpdating);
+      table.hook('deleting', onDeleting);
+    }
+
+    return () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      for (const table of watchedTables) {
+        table.hook('creating').unsubscribe(onCreating);
+        table.hook('updating').unsubscribe(onUpdating);
+        table.hook('deleting').unsubscribe(onDeleting);
+      }
+    };
+  }, [isDbReady]);
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
