@@ -1,11 +1,13 @@
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
-import type { InventoryItem, Loan } from '../types';
-import { formatPHP, toLocalIsoDate } from './calculations';
+import type { ExternalLoan, InventoryItem, Loan } from '../types';
+import { formatPHP, round2, toLocalIsoDate } from './calculations';
 
 export type AdminNotificationKind =
   | 'payment_overdue'
   | 'payment_due'
+  | 'external_payment_overdue'
+  | 'external_payment_due'
   | 'stock_out'
   | 'stock_low';
 
@@ -15,7 +17,7 @@ export interface AdminNotification {
   severity: 'critical' | 'warning';
   title: string;
   message: string;
-  targetModule: 'loan' | 'store';
+  targetModule: 'loan' | 'store' | 'mypayments';
   targetTab: string;
   sortKey: string;
 }
@@ -28,13 +30,14 @@ function addDaysIso(isoDate: string, days: number): string {
 }
 
 /**
- * Scans active loans for overdue / upcoming installments and inventory for low / empty stock.
+ * Scans active loans, external lending app loans, and inventory for due/overdue/low-stock alerts.
  */
 export function computeAdminNotifications(
   loans: Loan[],
   inventory: InventoryItem[],
   daysAhead = 3,
-  todayIso: string = toLocalIsoDate()
+  todayIso: string = toLocalIsoDate(),
+  externalLoans: ExternalLoan[] = []
 ): AdminNotification[] {
   const alerts: AdminNotification[] = [];
   const horizonIso = addDaysIso(todayIso, Math.max(0, daysAhead));
@@ -92,6 +95,44 @@ export function computeAdminNotifications(
         targetModule: 'store',
         targetTab: 'inventory',
         sortKey: `2-stk-${item.name}`,
+      });
+    }
+  }
+
+  for (const ext of externalLoans) {
+    if (ext.status !== 'active' || !ext.nextDueDate) continue;
+    const totalPaid = round2(
+      ext.payments.reduce((s, p) => s + (p.amount || 0), 0)
+    );
+    const remaining = round2(Math.max(0, ext.totalDue - totalPaid));
+    const amt =
+      ext.trackingMode === 'installment' && ext.monthlyAmount > 0
+        ? Math.min(ext.monthlyAmount, remaining)
+        : remaining;
+
+    if (ext.nextDueDate < todayIso) {
+      alerts.push({
+        id: `ext-${ext.id ?? ext.lenderName}-${ext.nextDueDate}`,
+        kind: 'external_payment_overdue',
+        severity: 'critical',
+        title: `My Loan Overdue: ${ext.lenderName}`,
+        message: `${ext.accountRef || ext.lenderName} · ${formatPHP(amt)} was due ${ext.nextDueDate}`,
+        targetModule: 'mypayments',
+        targetTab: 'loans',
+        sortKey: `0-${ext.nextDueDate}`,
+      });
+    } else if (ext.nextDueDate <= horizonIso) {
+      const dueTag =
+        ext.nextDueDate === todayIso ? 'Due TODAY' : `Due ${ext.nextDueDate}`;
+      alerts.push({
+        id: `ext-${ext.id ?? ext.lenderName}-${ext.nextDueDate}`,
+        kind: 'external_payment_due',
+        severity: ext.nextDueDate === todayIso ? 'critical' : 'warning',
+        title: `My Loan Due: ${ext.lenderName}`,
+        message: `${ext.accountRef || ext.lenderName} · ${formatPHP(amt)} · ${dueTag}`,
+        targetModule: 'mypayments',
+        targetTab: 'loans',
+        sortKey: `1-${ext.nextDueDate}`,
       });
     }
   }

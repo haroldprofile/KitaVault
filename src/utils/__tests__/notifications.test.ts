@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { computeAdminNotifications } from '../notifications';
 import { calculateLoan } from '../calculations';
-import type { InventoryItem, Loan } from '../../types';
+import type { ExternalLoan, InventoryItem, Loan } from '../../types';
 
 describe('computeAdminNotifications', () => {
-  it('flags overdue payments, upcoming due payments, out-of-stock, and low-stock items', () => {
+  it('flags overdue/upcoming payments, external lending apps, and out-of-stock/low-stock items', () => {
     const overdueCalc = calculateLoan({
       principal: 6000,
       months: 2,
@@ -100,10 +100,35 @@ describe('computeAdminNotifications', () => {
       },
     ];
 
-    const alerts = computeAdminNotifications(loans, inventory, 3, '2026-12-03');
+    const externalLoans: ExternalLoan[] = [
+      {
+        id: 50,
+        lenderName: 'GLoan',
+        accountRef: 'GL-101',
+        trackingMode: 'installment',
+        totalDue: 6000,
+        monthlyAmount: 2000,
+        totalInstallments: 3,
+        nextDueDate: '2026-12-04',
+        notes: '',
+        status: 'active',
+        payments: [],
+        createdAt: '2026-11-04T00:00:00Z',
+        updatedAt: '2026-11-04T00:00:00Z',
+      },
+    ];
+
+    const alerts = computeAdminNotifications(
+      loans,
+      inventory,
+      3,
+      '2026-12-03',
+      externalLoans
+    );
     expect(alerts.map((a) => a.kind)).toEqual([
       'payment_overdue',
       'stock_out',
+      'external_payment_due',
       'payment_due',
       'stock_low',
     ]);

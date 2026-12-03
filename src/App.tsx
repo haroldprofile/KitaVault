@@ -5,6 +5,7 @@ import { HomeHub } from './components/hub/HomeHub';
 import { LoanModule } from './components/loan/LoanModule';
 import { StoreModule } from './components/store/StoreModule';
 import { ExpensesModule } from './components/expenses/ExpensesModule';
+import { MyPaymentsModule } from './components/mypayments/MyPaymentsModule';
 import { SettingsView } from './components/settings/SettingsView';
 
 function MainRouter() {
@@ -19,6 +20,7 @@ function MainRouter() {
           {activeModule === 'loan' && <LoanModule />}
           {activeModule === 'store' && <StoreModule />}
           {activeModule === 'expenses' && <ExpensesModule />}
+          {activeModule === 'mypayments' && <MyPaymentsModule />}
           {activeModule === 'settings' && <SettingsView />}
         </>
       )}

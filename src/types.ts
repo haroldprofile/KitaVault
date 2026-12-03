@@ -1,8 +1,15 @@
-export type ActiveModule = 'hub' | 'loan' | 'store' | 'expenses' | 'settings';
+export type ActiveModule =
+  | 'hub'
+  | 'loan'
+  | 'store'
+  | 'expenses'
+  | 'mypayments'
+  | 'settings';
 
 export type LoanSubTab = 'dashboard' | 'calc' | 'ledger';
 export type StoreSubTab = 'dashboard' | 'pos' | 'inventory' | 'logs';
 export type ExpensesSubTab = 'dashboard' | 'tracker';
+export type MyPaymentsSubTab = 'dashboard' | 'loans' | 'notes';
 
 export type PaymentMethod = 'MariBank' | 'GCash' | 'Maya' | 'Cash';
 
@@ -192,4 +199,55 @@ export interface AppSettings {
 export interface PendingBnplCart {
   items: BnplLineItem[];
   totalAmount: number;
+}
+
+export type ExternalLoanTrackingMode = 'installment' | 'flexible';
+
+export type ExternalPaymentMethod =
+  | 'MariBank'
+  | 'GCash'
+  | 'Maya'
+  | 'Cash'
+  | 'Bank Transfer';
+
+export interface ExternalPaymentRecord {
+  id: string;
+  amount: number;
+  paidDate: string; // YYYY-MM-DD
+  paymentMethod: ExternalPaymentMethod;
+  referenceNo: string;
+  installmentNumber?: number;
+  notes: string;
+  receiptImageDataUrl?: string;
+  createdAt: string;
+}
+
+export interface ExternalLoan {
+  id?: number;
+  lenderName: string;
+  accountRef: string;
+  trackingMode: ExternalLoanTrackingMode;
+  totalDue: number;
+  monthlyAmount: number;
+  totalInstallments: number;
+  nextDueDate: string; // YYYY-MM-DD (optional for flexible)
+  notes: string;
+  status: 'active' | 'paid';
+  payments: ExternalPaymentRecord[];
+  createdAt: string;
+  updatedAt: string;
+  isSample?: boolean;
+}
+
+export type PersonalNoteCategory = 'Lending' | 'Payment' | 'Business' | 'Personal';
+
+export interface PersonalNote {
+  id?: number;
+  title: string;
+  content: string;
+  category: PersonalNoteCategory;
+  pinned: boolean;
+  createdAt: string;
+  updatedAt: string;
+  isSample?: boolean;
 }

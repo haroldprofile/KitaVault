@@ -10,6 +10,7 @@ import {
   LayoutGrid,
   ListChecks,
   Lock,
+  NotebookPen,
   Receipt,
   Settings,
   ShieldCheck,
@@ -50,6 +51,8 @@ export function AppShell({ children }: { children: ReactNode }) {
     setStoreTab,
     expensesTab,
     setExpensesTab,
+    myPaymentsTab,
+    setMyPaymentsTab,
     pendingBnplCart,
     toastMessage,
     settings,
@@ -57,6 +60,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const loans = useLiveQuery(() => db.loans.toArray(), [], []);
   const inventory = useLiveQuery(() => db.inventory.toArray(), [], []);
+  const externalLoans = useLiveQuery(() => db.externalLoans.toArray(), [], []);
   const [notifOpen, setNotifOpen] = useState(false);
   const [dismissedIds, setDismissedIds] = useState<Set<string>>(new Set());
 
@@ -65,7 +69,9 @@ export function AppShell({ children }: { children: ReactNode }) {
     return computeAdminNotifications(
       loans,
       inventory,
-      settings.paymentAlertDaysAhead
+      settings.paymentAlertDaysAhead,
+      undefined,
+      externalLoans
     );
   }, [
     isAdminMode,
@@ -73,6 +79,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     settings.paymentAlertDaysAhead,
     loans,
     inventory,
+    externalLoans,
   ]);
 
   const unreadAlertsCount = useMemo(
@@ -94,9 +101,11 @@ export function AppShell({ children }: { children: ReactNode }) {
         ? 'POS Mini-Store'
         : activeModule === 'expenses'
           ? 'Expense Tracker'
-          : activeModule === 'settings'
-            ? 'Settings'
-            : 'Premium Business Suite';
+          : activeModule === 'mypayments'
+            ? 'My Payments & Notes'
+            : activeModule === 'settings'
+              ? 'Settings'
+              : 'Premium Business Suite';
 
   const navItems: NavButtonItem[] = (() => {
     if (activeModule === 'loan') {
@@ -188,6 +197,39 @@ export function AppShell({ children }: { children: ReactNode }) {
           icon: Receipt,
           active: expensesTab === 'tracker',
           onClick: () => setExpensesTab('tracker'),
+        },
+        {
+          id: 'hub',
+          label: 'Hub',
+          icon: LayoutGrid,
+          active: false,
+          onClick: () => setActiveModule('hub'),
+        },
+      ];
+    }
+
+    if (activeModule === 'mypayments') {
+      return [
+        {
+          id: 'mp-dash',
+          label: 'Dashboard',
+          icon: LayoutDashboard,
+          active: myPaymentsTab === 'dashboard',
+          onClick: () => setMyPaymentsTab('dashboard'),
+        },
+        {
+          id: 'mp-loans',
+          label: 'My Loans',
+          icon: Wallet,
+          active: myPaymentsTab === 'loans',
+          onClick: () => setMyPaymentsTab('loans'),
+        },
+        {
+          id: 'mp-notes',
+          label: 'My Notes',
+          icon: NotebookPen,
+          active: myPaymentsTab === 'notes',
+          onClick: () => setMyPaymentsTab('notes'),
         },
         {
           id: 'hub',

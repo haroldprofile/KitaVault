@@ -3,10 +3,13 @@ import type {
   AppSettings,
   BnplLineItem,
   ExpenseRecord,
+  ExternalLoan,
+  ExternalPaymentRecord,
   InterestType,
   InventoryItem,
   Loan,
   PaymentMethod,
+  PersonalNote,
   ProcessingFeeType,
   SaleLineItem,
   SaleRecord,
@@ -28,6 +31,8 @@ export class KitaVaultDB extends Dexie {
   sales!: EntityTable<SaleRecord, 'id'>;
   expenses!: EntityTable<ExpenseRecord, 'id'>;
   stockLogs!: EntityTable<StockLogRecord, 'id'>;
+  externalLoans!: EntityTable<ExternalLoan, 'id'>;
+  personalNotes!: EntityTable<PersonalNote, 'id'>;
 
   constructor(name = 'KitaVaultDB') {
     super(name);
@@ -46,12 +51,75 @@ export class KitaVaultDB extends Dexie {
       expenses: '++id, date, category, scope',
       stockLogs: '++id, itemId, reason, paymentMethod, createdAt',
     });
+    this.version(3).stores({
+      loans: '++id, loanCode, status, createdAt, customerName',
+      categories: '++id, &name',
+      inventory: '++id, categoryId, sku, name',
+      sales: '++id, createdAt, paymentType',
+      expenses: '++id, date, category, scope',
+      stockLogs: '++id, itemId, reason, paymentMethod, createdAt',
+      externalLoans: '++id, lenderName, status, nextDueDate, createdAt',
+      personalNotes: '++id, pinned, updatedAt',
+    });
   }
 }
 
 export const db = new KitaVaultDB();
 
 const SEED_FLAG_KEY = 'kitavault_seeded_v1';
+const MY_PAYMENTS_SEED_KEY = 'kitavault_mypayments_seeded_v1';
+const SAMPLES_CLEARED_KEY = 'kitavault_samples_cleared_v1';
+
+function addDaysToIso(isoDate: string, days: number): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  if (!y || !m || !d) return isoDate;
+  return toLocalIsoDate(new Date(y, m - 1, d + days));
+}
+
+async function seedMyPaymentsSamples(): Promise<void> {
+  const today = toLocalIsoDate();
+  const soonDue = addDaysToIso(today, 2);
+  const lastMonth = addMonthsToIsoDate(today, -1);
+  const nowIso = new Date().toISOString();
+
+  await db.externalLoans.add({
+    lenderName: 'GLoan',
+    accountRef: 'GL-2026-8814',
+    trackingMode: 'installment',
+    totalDue: 9000,
+    monthlyAmount: 3000,
+    totalInstallments: 3,
+    nextDueDate: soonDue,
+    notes: 'Working capital bridge — 3-month installment',
+    status: 'active',
+    payments: [
+      {
+        id: 'ep-sample-1',
+        amount: 3000,
+        paidDate: lastMonth,
+        paymentMethod: 'GCash',
+        referenceNo: 'GC-9041283',
+        installmentNumber: 1,
+        notes: '1st monthly installment paid via GCash app',
+        createdAt: nowIso,
+      },
+    ],
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    isSample: true,
+  });
+
+  await db.personalNotes.add({
+    title: 'Monthly Lending Apps Checklist',
+    content:
+      '• Check GLoan & SLoan due dates every Monday\n• Screenshot & upload payment receipt immediately after paying\n• Keep GCash / MariBank buffer ready 2 days before due date',
+    category: 'Lending',
+    pinned: true,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    isSample: true,
+  });
+}
 
 export const DEFAULT_STORE_CATEGORIES: StoreCategory[] = [
   { name: 'Food', icon: 'utensils', color: '#F59E0B' },
@@ -116,6 +184,20 @@ async function runSeedInitialData(): Promise<void> {
           await db.stockLogs.bulkAdd(backfilled);
         }
       }
+    }
+
+    if (
+      localStorage.getItem(MY_PAYMENTS_SEED_KEY) !== '1' &&
+      localStorage.getItem(SAMPLES_CLEARED_KEY) !== '1'
+    ) {
+      const [extCount, noteCount] = await Promise.all([
+        db.externalLoans.count(),
+        db.personalNotes.count(),
+      ]);
+      if (extCount === 0 && noteCount === 0) {
+        await seedMyPaymentsSamples();
+      }
+      localStorage.setItem(MY_PAYMENTS_SEED_KEY, '1');
     }
     return;
   }
@@ -440,22 +522,36 @@ async function runSeedInitialData(): Promise<void> {
     },
   ]);
 
+  await seedMyPaymentsSamples();
+  localStorage.setItem(MY_PAYMENTS_SEED_KEY, '1');
   localStorage.setItem(SEED_FLAG_KEY, '1');
 }
 
 export async function clearSampleData(): Promise<void> {
   await db.transaction(
     'rw',
-    [db.loans, db.inventory, db.sales, db.expenses, db.stockLogs],
+    [
+      db.loans,
+      db.inventory,
+      db.sales,
+      db.expenses,
+      db.stockLogs,
+      db.externalLoans,
+      db.personalNotes,
+    ],
     async () => {
       await db.loans.filter((l) => l.isSample === true).delete();
       await db.inventory.filter((i) => i.isSample === true).delete();
       await db.sales.filter((s) => s.isSample === true).delete();
       await db.expenses.filter((e) => e.isSample === true).delete();
       await db.stockLogs.filter((log) => log.isSample === true).delete();
+      await db.externalLoans.filter((el) => el.isSample === true).delete();
+      await db.personalNotes.filter((n) => n.isSample === true).delete();
     }
   );
   localStorage.setItem(SEED_FLAG_KEY, '1');
+  localStorage.setItem(MY_PAYMENTS_SEED_KEY, '1');
+  localStorage.setItem(SAMPLES_CLEARED_KEY, '1');
 }
 
 function makeCode(prefix: string): string {
@@ -803,6 +899,107 @@ export async function toggleInstallmentPaid(
   return { ...loan, installments: updatedInstallments, status };
 }
 
+export function getExternalLoanSummary(loan: ExternalLoan): {
+  totalPaid: number;
+  remainingBalance: number;
+  paidCount: number;
+  progressPercent: number;
+} {
+  const totalPaid = round2(
+    loan.payments.reduce((sum, p) => sum + (p.amount || 0), 0)
+  );
+  const remainingBalance = round2(Math.max(0, loan.totalDue - totalPaid));
+  const paidCount = loan.payments.length;
+  const progressPercent =
+    loan.totalDue > 0
+      ? Math.min(100, round2((totalPaid / loan.totalDue) * 100))
+      : 0;
+  return { totalPaid, remainingBalance, paidCount, progressPercent };
+}
+
+export async function recordExternalLoanPayment(
+  loanId: number,
+  paymentInput: Omit<ExternalPaymentRecord, 'id' | 'createdAt' | 'installmentNumber'>
+): Promise<ExternalLoan> {
+  const loan = await db.externalLoans.get(loanId);
+  if (!loan) {
+    throw new Error('External loan record not found.');
+  }
+  const amount = round2(paymentInput.amount);
+  if (amount <= 0) {
+    throw new Error('Payment amount must be greater than ₱0.00.');
+  }
+
+  const nowIso = new Date().toISOString();
+  const nextPayment: ExternalPaymentRecord = {
+    ...paymentInput,
+    id: `ep-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    amount,
+    referenceNo: paymentInput.referenceNo.trim(),
+    notes: paymentInput.notes.trim(),
+    installmentNumber:
+      loan.trackingMode === 'installment' ? loan.payments.length + 1 : undefined,
+    createdAt: nowIso,
+  };
+
+  const payments = [...loan.payments, nextPayment];
+  const totalPaid = round2(payments.reduce((s, p) => s + p.amount, 0));
+  const isFullyPaid =
+    totalPaid >= round2(loan.totalDue) - 0.01 ||
+    (loan.trackingMode === 'installment' &&
+      loan.totalInstallments > 0 &&
+      payments.length >= loan.totalInstallments);
+
+  const status: 'active' | 'paid' = isFullyPaid ? 'paid' : 'active';
+  const nextDueDate =
+    loan.trackingMode === 'installment' && !isFullyPaid && loan.nextDueDate
+      ? addMonthsToIsoDate(loan.nextDueDate, 1)
+      : loan.nextDueDate;
+
+  await db.externalLoans.update(loanId, {
+    payments,
+    status,
+    nextDueDate,
+    updatedAt: nowIso,
+  });
+
+  return {
+    ...loan,
+    payments,
+    status,
+    nextDueDate,
+    updatedAt: nowIso,
+  };
+}
+
+export async function deleteExternalLoanPayment(
+  loanId: number,
+  paymentId: string
+): Promise<ExternalLoan> {
+  const loan = await db.externalLoans.get(loanId);
+  if (!loan) {
+    throw new Error('External loan record not found.');
+  }
+
+  const payments = loan.payments.filter((p) => p.id !== paymentId);
+  const totalPaid = round2(payments.reduce((s, p) => s + p.amount, 0));
+  const isFullyPaid =
+    totalPaid >= round2(loan.totalDue) - 0.01 ||
+    (loan.trackingMode === 'installment' &&
+      loan.totalInstallments > 0 &&
+      payments.length >= loan.totalInstallments);
+  const status: 'active' | 'paid' = isFullyPaid ? 'paid' : 'active';
+  const updatedAt = new Date().toISOString();
+
+  await db.externalLoans.update(loanId, {
+    payments,
+    status,
+    updatedAt,
+  });
+
+  return { ...loan, payments, status, updatedAt };
+}
+
 export interface KitaVaultBackup {
   version: number;
   exportedAt: string;
@@ -814,22 +1011,34 @@ export interface KitaVaultBackup {
     sales: SaleRecord[];
     expenses: ExpenseRecord[];
     stockLogs?: StockLogRecord[];
+    externalLoans?: ExternalLoan[];
+    personalNotes?: PersonalNote[];
   };
 }
 
 export async function exportDatabaseJson(): Promise<string> {
-  const [loans, categories, inventory, sales, expenses, stockLogs] =
-    await Promise.all([
-      db.loans.toArray(),
-      db.categories.toArray(),
-      db.inventory.toArray(),
-      db.sales.toArray(),
-      db.expenses.toArray(),
-      db.stockLogs.toArray(),
-    ]);
+  const [
+    loans,
+    categories,
+    inventory,
+    sales,
+    expenses,
+    stockLogs,
+    externalLoans,
+    personalNotes,
+  ] = await Promise.all([
+    db.loans.toArray(),
+    db.categories.toArray(),
+    db.inventory.toArray(),
+    db.sales.toArray(),
+    db.expenses.toArray(),
+    db.stockLogs.toArray(),
+    db.externalLoans.toArray(),
+    db.personalNotes.toArray(),
+  ]);
 
   const backup: KitaVaultBackup = {
-    version: 2,
+    version: 3,
     exportedAt: new Date().toISOString(),
     settings: loadSettings(),
     data: {
@@ -839,6 +1048,8 @@ export async function exportDatabaseJson(): Promise<string> {
       sales,
       expenses,
       stockLogs,
+      externalLoans,
+      personalNotes,
     },
   };
 
@@ -870,7 +1081,16 @@ export async function importDatabaseJson(rawJson: string): Promise<AppSettings> 
 
   await db.transaction(
     'rw',
-    [db.loans, db.categories, db.inventory, db.sales, db.expenses, db.stockLogs],
+    [
+      db.loans,
+      db.categories,
+      db.inventory,
+      db.sales,
+      db.expenses,
+      db.stockLogs,
+      db.externalLoans,
+      db.personalNotes,
+    ],
     async () => {
       await Promise.all([
         db.loans.clear(),
@@ -879,6 +1099,8 @@ export async function importDatabaseJson(rawJson: string): Promise<AppSettings> 
         db.sales.clear(),
         db.expenses.clear(),
         db.stockLogs.clear(),
+        db.externalLoans.clear(),
+        db.personalNotes.clear(),
       ]);
 
       if (parsed.data.categories.length > 0) {
@@ -901,6 +1123,18 @@ export async function importDatabaseJson(rawJson: string): Promise<AppSettings> 
       if (Array.isArray(parsed.data.stockLogs) && parsed.data.stockLogs.length > 0) {
         await db.stockLogs.bulkAdd(parsed.data.stockLogs);
       }
+      if (
+        Array.isArray(parsed.data.externalLoans) &&
+        parsed.data.externalLoans.length > 0
+      ) {
+        await db.externalLoans.bulkAdd(parsed.data.externalLoans);
+      }
+      if (
+        Array.isArray(parsed.data.personalNotes) &&
+        parsed.data.personalNotes.length > 0
+      ) {
+        await db.personalNotes.bulkAdd(parsed.data.personalNotes);
+      }
     }
   );
 
@@ -908,5 +1142,6 @@ export async function importDatabaseJson(rawJson: string): Promise<AppSettings> 
     saveSettings(parsed.settings);
   }
   localStorage.setItem(SEED_FLAG_KEY, '1');
+  localStorage.setItem(MY_PAYMENTS_SEED_KEY, '1');
   return loadSettings();
 }

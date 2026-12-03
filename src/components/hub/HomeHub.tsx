@@ -4,12 +4,13 @@ import {
   ArrowRight,
   Calculator,
   Lock,
+  NotebookPen,
   ShieldCheck,
   Store,
   TrendingUp,
   Wallet,
 } from 'lucide-react';
-import { db } from '../../db/database';
+import { db, getExternalLoanSummary } from '../../db/database';
 import { useApp } from '../../context/AppContext';
 import {
   calculateNetCashflow,
@@ -28,6 +29,26 @@ export function HomeHub() {
   const inventory = useLiveQuery(() => db.inventory.toArray(), [], []);
   const sales = useLiveQuery(() => db.sales.toArray(), [], []);
   const expenses = useLiveQuery(() => db.expenses.toArray(), [], []);
+  const externalLoans = useLiveQuery(() => db.externalLoans.toArray(), [], []);
+  const personalNotes = useLiveQuery(() => db.personalNotes.toArray(), [], []);
+
+  const externalStats = useMemo(() => {
+    let activeCount = 0;
+    let remainingTotal = 0;
+    for (const el of externalLoans) {
+      if (el.status === 'active') {
+        activeCount += 1;
+        remainingTotal = round2(
+          remainingTotal + getExternalLoanSummary(el).remainingBalance
+        );
+      }
+    }
+    return {
+      activeCount,
+      remainingTotal,
+      notesCount: personalNotes.length,
+    };
+  }, [externalLoans, personalNotes]);
 
   const loanSummary = useMemo(() => getLoanEarningsSummary(loans), [loans]);
 
@@ -153,8 +174,12 @@ export function HomeHub() {
         )}
       </section>
 
-      {/* 3 Dedicated Module Cards */}
-      <section className="grid grid-cols-1 gap-4 md:grid-cols-3">
+      {/* Dedicated Module Cards (4th Admin-only My Payments card hidden in Safe Mode) */}
+      <section
+        className={`grid grid-cols-1 gap-4 ${
+          isAdminMode ? 'md:grid-cols-2 lg:grid-cols-4' : 'md:grid-cols-3'
+        }`}
+      >
         {/* Card 1: Lending & Loans */}
         <button
           type="button"
@@ -300,6 +325,50 @@ export function HomeHub() {
             </div>
           </div>
         </button>
+
+        {/* Card 4 (Admin Only): My Payments & Notes */}
+        {isAdminMode && (
+          <button
+            type="button"
+            onClick={() => openModule('mypayments')}
+            className="group flex flex-col justify-between rounded-2xl border border-brand-primary/20 bg-white p-5 text-left shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-brand-primary hover:shadow-lg active:scale-[0.98]"
+          >
+            <div>
+              <div className="flex items-center justify-between">
+                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-primary to-brand-secondary text-brand-emerald shadow-xs">
+                  <NotebookPen className="h-6 w-6" />
+                </div>
+                <span className="rounded-full bg-amber-100 px-2.5 py-1 text-[10px] font-extrabold text-amber-900 uppercase">
+                  Admin Only
+                </span>
+              </div>
+
+              <h2 className="mt-4 text-lg font-extrabold text-brand-primary">
+                My Payments &amp; Notes
+              </h2>
+              <p className="mt-1 text-xs text-slate-500">
+                Track your own loans from lending apps, upload payment receipts,
+                and keep personal notes.
+              </p>
+            </div>
+
+            <div className="mt-5 border-t border-slate-100 pt-3.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-slate-500">
+                  {externalStats.activeCount} App(s) · {externalStats.notesCount}{' '}
+                  Notes
+                </span>
+                <span className="font-extrabold text-brand-primary tabular-nums">
+                  {formatPHP(externalStats.remainingTotal)}
+                </span>
+              </div>
+              <div className="mt-3 flex items-center justify-between text-xs font-extrabold text-brand-primary">
+                <span>Open My Payments</span>
+                <ArrowRight className="h-4 w-4 text-brand-emerald-dark transition-transform group-hover:translate-x-1" />
+              </div>
+            </div>
+          </button>
+        )}
       </section>
     </div>
   );

@@ -12,7 +12,7 @@ import {
   pushAdminNotifications,
   type AdminNotification,
 } from '../../utils/notifications';
-import type { LoanSubTab, StoreSubTab } from '../../types';
+import type { LoanSubTab, MyPaymentsSubTab, StoreSubTab } from '../../types';
 
 export function NotificationDrawer({
   open,
@@ -27,7 +27,8 @@ export function NotificationDrawer({
   dismissedIds: Set<string>;
   onDismissAll: () => void;
 }) {
-  const { openModule, setLoanTab, setStoreTab, showToast } = useApp();
+  const { openModule, setLoanTab, setStoreTab, setMyPaymentsTab, showToast } =
+    useApp();
 
   if (!open) return null;
 
@@ -39,6 +40,8 @@ export function NotificationDrawer({
       setLoanTab(alert.targetTab as LoanSubTab);
     } else if (alert.targetModule === 'store') {
       setStoreTab(alert.targetTab as StoreSubTab);
+    } else if (alert.targetModule === 'mypayments') {
+      setMyPaymentsTab(alert.targetTab as MyPaymentsSubTab);
     }
     onClose();
   };
@@ -124,7 +127,9 @@ export function NotificationDrawer({
               {visibleAlerts.map((alert) => {
                 const isPayment =
                   alert.kind === 'payment_overdue' ||
-                  alert.kind === 'payment_due';
+                  alert.kind === 'payment_due' ||
+                  alert.kind === 'external_payment_overdue' ||
+                  alert.kind === 'external_payment_due';
                 const isCritical = alert.severity === 'critical';
 
                 return (

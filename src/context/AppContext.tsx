@@ -11,6 +11,7 @@ import type {
   AppSettings,
   ExpensesSubTab,
   LoanSubTab,
+  MyPaymentsSubTab,
   PendingBnplCart,
   StoreSubTab,
 } from '../types';
@@ -34,6 +35,8 @@ interface AppContextValue {
   setStoreTab: (tab: StoreSubTab) => void;
   expensesTab: ExpensesSubTab;
   setExpensesTab: (tab: ExpensesSubTab) => void;
+  myPaymentsTab: MyPaymentsSubTab;
+  setMyPaymentsTab: (tab: MyPaymentsSubTab) => void;
   openModule: (mod: ActiveModule) => void;
   pendingBnplCart: PendingBnplCart | null;
   setPendingBnplCart: (cart: PendingBnplCart | null) => void;
@@ -55,6 +58,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [loanTab, setLoanTab] = useState<LoanSubTab>('dashboard');
   const [storeTab, setStoreTab] = useState<StoreSubTab>('dashboard');
   const [expensesTab, setExpensesTab] = useState<ExpensesSubTab>('dashboard');
+  const [myPaymentsTab, setMyPaymentsTab] =
+    useState<MyPaymentsSubTab>('dashboard');
 
   const [pendingBnplCart, setPendingBnplCart] = useState<PendingBnplCart | null>(
     null
@@ -113,6 +118,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const lockAdmin = useCallback(() => {
     setIsAdminMode(false);
+    setActiveModule((prev) => (prev === 'mypayments' ? 'hub' : prev));
     showToast('Switched to Customer Safe Mode');
   }, [showToast]);
 
@@ -126,6 +132,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (mod === 'loan') setLoanTab('dashboard');
     if (mod === 'store') setStoreTab('dashboard');
     if (mod === 'expenses') setExpensesTab('dashboard');
+    if (mod === 'mypayments') setMyPaymentsTab('dashboard');
   }, []);
 
   return (
@@ -147,6 +154,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setStoreTab,
         expensesTab,
         setExpensesTab,
+        myPaymentsTab,
+        setMyPaymentsTab,
         openModule,
         pendingBnplCart,
         setPendingBnplCart,
