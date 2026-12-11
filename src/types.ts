@@ -100,6 +100,7 @@ export interface InventoryItem {
   name: string;
   categoryId: number;
   sku: string;
+  barcode?: string;
   costPrice: number;
   sellingPrice: number;
   stock: number;

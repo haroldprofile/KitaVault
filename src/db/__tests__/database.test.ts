@@ -5,13 +5,15 @@ import {
   createLoanRecord,
   db,
   deleteExternalLoanPayment,
+  ensureInventoryCodes,
   exportDatabaseJson,
   getExternalLoanSummary,
   importDatabaseJson,
+  initializeDatabase,
+  loadSampleData,
   recordDirectSale,
   recordExternalLoanPayment,
   recordManualStockOut,
-  seedInitialDataIfNeeded,
   toggleInstallmentPaid,
 } from '../database';
 
@@ -47,18 +49,21 @@ describe('KitaVault IndexedDB layer', () => {
     ]);
   });
 
-  it('seeds realistic sample data including stockLogs/externalLoans/notes and clears sample records cleanly', async () => {
-    await seedInitialDataIfNeeded();
+  it('initializes fresh database cleanly with only default categories and zero sample records', async () => {
+    await initializeDatabase();
+    await initializeDatabase();
 
     expect(await db.categories.count()).toBe(4);
-    expect(await db.inventory.count()).toBe(6);
-    expect(await db.loans.count()).toBe(2);
-    expect(await db.sales.count()).toBe(2);
-    expect(await db.expenses.count()).toBe(4);
-    expect(await db.stockLogs.count()).toBe(3);
-    expect(await db.externalLoans.count()).toBe(1);
-    expect(await db.personalNotes.count()).toBe(1);
+    expect(await db.inventory.count()).toBe(0);
+    expect(await db.loans.count()).toBe(0);
+    expect(await db.sales.count()).toBe(0);
+    expect(await db.expenses.count()).toBe(0);
+    expect(await db.stockLogs.count()).toBe(0);
+    expect(await db.externalLoans.count()).toBe(0);
+    expect(await db.personalNotes.count()).toBe(0);
+  });
 
+  it('loads sample data idempotently, preserves user records on clear, and reloads cleanly', async () => {
     await db.expenses.add({
       amount: 250,
       category: 'Utilities',
@@ -69,8 +74,32 @@ describe('KitaVault IndexedDB layer', () => {
       createdAt: new Date().toISOString(),
     });
 
+    localStorage.setItem('kitavault_samples_cleared_v1', '1');
+    await loadSampleData();
+
+    expect(localStorage.getItem('kitavault_samples_cleared_v1')).toBeNull();
+    expect(await db.categories.count()).toBe(4);
+    expect(await db.inventory.count()).toBe(6);
+    expect(await db.loans.count()).toBe(2);
+    expect(await db.sales.count()).toBe(2);
+    expect(await db.expenses.count()).toBe(5);
+    expect(await db.stockLogs.count()).toBe(3);
+    expect(await db.externalLoans.count()).toBe(1);
+    expect(await db.personalNotes.count()).toBe(1);
+
+    // Idempotent on repeated calls
+    await loadSampleData();
+    expect(await db.inventory.count()).toBe(6);
+    expect(await db.loans.count()).toBe(2);
+    expect(await db.sales.count()).toBe(2);
+    expect(await db.expenses.count()).toBe(5);
+    expect(await db.stockLogs.count()).toBe(3);
+    expect(await db.externalLoans.count()).toBe(1);
+    expect(await db.personalNotes.count()).toBe(1);
+
     await clearSampleData();
 
+    expect(localStorage.getItem('kitavault_samples_cleared_v1')).toBe('1');
     expect(await db.categories.count()).toBe(4);
     expect(await db.inventory.count()).toBe(0);
     expect(await db.loans.count()).toBe(0);
@@ -79,10 +108,121 @@ describe('KitaVault IndexedDB layer', () => {
     expect(await db.externalLoans.count()).toBe(0);
     expect(await db.personalNotes.count()).toBe(0);
     expect(await db.expenses.count()).toBe(1);
+
+    // Can reload sample data again after clearing
+    await loadSampleData();
+    expect(localStorage.getItem('kitavault_samples_cleared_v1')).toBeNull();
+    expect(await db.inventory.count()).toBe(6);
+    expect(await db.expenses.count()).toBe(5);
+  });
+
+  it('indexes barcode in Dexie v4 and backfills missing SKUs via ensureInventoryCodes without collisions', async () => {
+    await initializeDatabase();
+    const cat = (await db.categories.toArray())[0];
+    const now = new Date().toISOString();
+
+    const id1 = await db.inventory.add({
+      name: 'Existing Barcode & SKU',
+      categoryId: cat.id!,
+      sku: 'KV-001',
+      barcode: '4800016644801',
+      costPrice: 50,
+      sellingPrice: 80,
+      stock: 10,
+      lowStockThreshold: 2,
+      updatedAt: now,
+    });
+    const id2 = await db.inventory.add({
+      name: 'Missing SKU Item',
+      categoryId: cat.id!,
+      sku: '',
+      barcode: 'KV-002',
+      costPrice: 40,
+      sellingPrice: 70,
+      stock: 5,
+      lowStockThreshold: 2,
+      updatedAt: now,
+    });
+    const id3 = await db.inventory.add({
+      name: 'Blank SKU Item',
+      categoryId: cat.id!,
+      sku: '   ',
+      costPrice: 30,
+      sellingPrice: 60,
+      stock: 8,
+      lowStockThreshold: 2,
+      updatedAt: now,
+    });
+
+    const foundByBarcode = await db.inventory
+      .where('barcode')
+      .equals('4800016644801')
+      .first();
+    expect(foundByBarcode?.id).toBe(id1);
+
+    const updatedCount = await ensureInventoryCodes();
+    expect(updatedCount).toBe(2);
+
+    const item1 = await db.inventory.get(id1);
+    const item2 = await db.inventory.get(id2);
+    const item3 = await db.inventory.get(id3);
+
+    expect(item1?.sku).toBe('KV-001');
+    expect(item2?.sku).toBe('KV-003'); // avoids KV-001 (sku) and KV-002 (barcode)
+    expect(item3?.sku).toBe('KV-004');
+
+    expect(await ensureInventoryCodes()).toBe(0);
+  });
+
+  it('replaces legacy SKU placeholders case-insensitively without collisions', async () => {
+    await initializeDatabase();
+    const cat = (await db.categories.toArray())[0];
+    const now = new Date().toISOString();
+
+    const existingId = await db.inventory.add({
+      name: 'Existing Item',
+      categoryId: cat.id!,
+      sku: 'KV-001',
+      barcode: 'KV-002',
+      costPrice: 50,
+      sellingPrice: 80,
+      stock: 10,
+      lowStockThreshold: 2,
+      updatedAt: now,
+    });
+    const upperPlaceholderId = await db.inventory.add({
+      name: 'Legacy Upper SKU',
+      categoryId: cat.id!,
+      sku: 'SKU',
+      costPrice: 20,
+      sellingPrice: 40,
+      stock: 5,
+      lowStockThreshold: 1,
+      updatedAt: now,
+    });
+    const paddedLowerPlaceholderId = await db.inventory.add({
+      name: 'Legacy Padded Lower SKU',
+      categoryId: cat.id!,
+      sku: ' sku ',
+      costPrice: 30,
+      sellingPrice: 50,
+      stock: 5,
+      lowStockThreshold: 1,
+      updatedAt: now,
+    });
+
+    expect(await ensureInventoryCodes()).toBe(2);
+
+    expect((await db.inventory.get(existingId))?.sku).toBe('KV-001');
+    expect((await db.inventory.get(upperPlaceholderId))?.sku).toBe('KV-003');
+    expect((await db.inventory.get(paddedLowerPlaceholderId))?.sku).toBe(
+      'KV-004'
+    );
+    expect(await ensureInventoryCodes()).toBe(0);
   });
 
   it('records stockLogs on direct sale, BNPL loan, and manual stock-out', async () => {
-    await seedInitialDataIfNeeded();
+    await loadSampleData();
     const items = await db.inventory.toArray();
     const phone = items.find((i) => i.sku === 'DV-PHN-01')!;
     const initialStock = phone.stock;
@@ -183,8 +323,10 @@ describe('KitaVault IndexedDB layer', () => {
   });
 
   it('exports and imports complete JSON backup including stockLogs cleanly', async () => {
-    await seedInitialDataIfNeeded();
+    await loadSampleData();
     const json = await exportDatabaseJson();
+    const parsed = JSON.parse(json) as { version: number };
+    expect(parsed.version).toBe(4);
 
     await db.loans.clear();
     await db.inventory.clear();

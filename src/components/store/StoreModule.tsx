@@ -5,15 +5,18 @@ import {
   ClipboardList,
   FolderCog,
   LayoutDashboard,
+  Printer,
   Search,
   ShoppingBag,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { db } from '../../db/database';
+import type { InventoryItem } from '../../types';
 import { CategoryModal, renderCategoryIcon } from './CategoryModal';
 import { InventoryLogsView } from './InventoryLogsView';
 import { InventoryManager } from './InventoryManager';
 import { PosCheckout } from './PosCheckout';
+import { StickerPrintModal } from './StickerPrintModal';
 import { StoreDashboard } from './StoreDashboard';
 
 export function StoreModule() {
@@ -26,6 +29,15 @@ export function StoreModule() {
   );
   const [search, setSearch] = useState('');
   const [catModalOpen, setCatModalOpen] = useState(false);
+  const [stickerModalOpen, setStickerModalOpen] = useState(false);
+  const [stickerInitialItemId, setStickerInitialItemId] = useState<
+    number | undefined
+  >(undefined);
+
+  const openStickerModal = (item?: InventoryItem) => {
+    setStickerInitialItemId(item?.id);
+    setStickerModalOpen(true);
+  };
 
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -39,7 +51,8 @@ export function StoreModule() {
       if (!q) return true;
       return (
         item.name.toLowerCase().includes(q) ||
-        item.sku.toLowerCase().includes(q)
+        item.sku.toLowerCase().includes(q) ||
+        (item.barcode?.toLowerCase().includes(q) ?? false)
       );
     });
   }, [inventory, selectedCategoryId, search]);
@@ -58,6 +71,15 @@ export function StoreModule() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => openStickerModal()}
+            aria-label="Print Sticker Labels"
+            className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-brand-primary shadow-xs hover:bg-slate-50"
+          >
+            <Printer className="h-3.5 w-3.5" />
+            Print Labels
+          </button>
           <button
             type="button"
             onClick={() => setCatModalOpen(true)}
@@ -160,7 +182,7 @@ export function StoreModule() {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search item or SKU..."
+              placeholder="Search item, SKU, or barcode..."
               className="w-full rounded-xl border border-slate-200 py-2 pr-3 pl-9 text-xs outline-none focus:border-brand-primary"
             />
           </div>
@@ -169,10 +191,19 @@ export function StoreModule() {
 
       {storeTab === 'dashboard' && <StoreDashboard />}
       {storeTab === 'pos' && (
-        <PosCheckout items={filteredItems} categories={categories} />
+        <PosCheckout
+          items={filteredItems}
+          allItems={inventory}
+          categories={categories}
+        />
       )}
       {storeTab === 'inventory' && (
-        <InventoryManager items={filteredItems} categories={categories} />
+        <InventoryManager
+          items={filteredItems}
+          allItems={inventory}
+          categories={categories}
+          onPrintLabels={openStickerModal}
+        />
       )}
       {storeTab === 'logs' && <InventoryLogsView items={inventory} />}
 
@@ -180,6 +211,13 @@ export function StoreModule() {
         open={catModalOpen}
         onClose={() => setCatModalOpen(false)}
         categories={categories}
+      />
+
+      <StickerPrintModal
+        open={stickerModalOpen}
+        onClose={() => setStickerModalOpen(false)}
+        items={inventory}
+        initialItemId={stickerInitialItemId}
       />
     </div>
   );

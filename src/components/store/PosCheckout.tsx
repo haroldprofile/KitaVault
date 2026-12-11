@@ -1,10 +1,12 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Banknote,
+  Camera,
   CreditCard,
   Minus,
   Plus,
+  ScanBarcode,
   ShoppingCart,
   Trash2,
 } from 'lucide-react';
@@ -17,19 +19,29 @@ import type {
   StoreCategory,
 } from '../../types';
 import { formatPHP, round2 } from '../../utils/calculations';
+import {
+  createKeyboardWedgeTracker,
+  processPosScan,
+  triggerScanFeedback,
+} from '../../utils/scanner';
+import { CameraScannerModal } from './CameraScannerModal';
 import { renderCategoryIcon } from './CategoryModal';
+import { QuickProductModal } from './QuickProductModal';
 
 const PAYMENT_METHODS: PaymentMethod[] = ['Cash', 'MariBank', 'GCash', 'Maya'];
 
 export function PosCheckout({
   items,
+  allItems = items,
   categories,
 }: {
   items: InventoryItem[];
+  allItems?: InventoryItem[];
   categories: StoreCategory[];
 }) {
   const {
     isAdminMode,
+    showPinModal,
     setPendingBnplCart,
     openModule,
     setLoanTab,
@@ -38,6 +50,114 @@ export function PosCheckout({
   const [cart, setCart] = useState<Record<number, number>>({});
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('Cash');
   const [checkingOut, setCheckingOut] = useState(false);
+
+  const [scanInput, setScanInput] = useState('');
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [quickModalCode, setQuickModalCode] = useState<string | null>(null);
+  const [scanFeedback, setScanFeedback] = useState<{
+    tone: 'success' | 'error';
+    message: string;
+  } | null>(null);
+
+  const allItemsRef = useRef(allItems);
+  allItemsRef.current = allItems;
+  const cartRef = useRef(cart);
+  cartRef.current = cart;
+  const wedgeTrackerRef = useRef(createKeyboardWedgeTracker());
+
+  useEffect(() => {
+    if (!scanFeedback) return;
+    const timer = setTimeout(() => setScanFeedback(null), 3500);
+    return () => clearTimeout(timer);
+  }, [scanFeedback]);
+
+  const handleScanCode = useCallback((rawCode: string) => {
+    const res = processPosScan(allItemsRef.current, cartRef.current, rawCode);
+    if (res.status === 'empty') return;
+
+    if (res.status === 'added' || res.status === 'incremented') {
+      cartRef.current = res.nextCart;
+      setCart(res.nextCart);
+      triggerScanFeedback('success');
+      const qty = res.nextCart[res.item!.id!];
+      setScanFeedback({
+        tone: 'success',
+        message:
+          res.status === 'added'
+            ? `Added "${res.item!.name}" (${res.code})`
+            : `Updated "${res.item!.name}" qty to ${qty}`,
+      });
+      return;
+    }
+
+    triggerScanFeedback('error');
+
+    if (res.status === 'out_of_stock') {
+      setScanFeedback({
+        tone: 'error',
+        message: `"${res.item!.name}" is out of stock.`,
+      });
+      return;
+    }
+
+    if (res.status === 'stock_limit') {
+      setScanFeedback({
+        tone: 'error',
+        message: `Stock limit reached for "${res.item!.name}" (${res.item!.stock} available).`,
+      });
+      return;
+    }
+
+    if (res.status === 'unknown') {
+      setCameraOpen(false);
+      setQuickModalCode(res.code);
+      setScanFeedback({
+        tone: 'error',
+        message: `Unknown code "${res.code}". Create or assign a product.`,
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    const tracker = wedgeTrackerRef.current;
+    if (showPinModal || cameraOpen || quickModalCode !== null) {
+      tracker.reset();
+      return;
+    }
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) {
+        tracker.reset();
+        return;
+      }
+
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      const { completedCode } = tracker.feed(
+        e.key,
+        performance.now(),
+        e.ctrlKey || e.altKey || e.metaKey
+      );
+      if (completedCode) {
+        e.preventDefault();
+        handleScanCode(completedCode);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showPinModal, cameraOpen, quickModalCode, handleScanCode]);
 
   const cartLines = useMemo(() => {
     const lines: {
@@ -49,7 +169,7 @@ export function PosCheckout({
 
     for (const [idStr, qty] of Object.entries(cart)) {
       if (qty <= 0) continue;
-      const item = items.find((i) => i.id === Number(idStr));
+      const item = allItems.find((i) => i.id === Number(idStr));
       if (!item) continue;
       const clampedQty = Math.min(qty, item.stock);
       if (clampedQty <= 0) continue;
@@ -60,7 +180,7 @@ export function PosCheckout({
       lines.push({ item, quantity: clampedQty, lineTotal, lineProfit });
     }
     return lines;
-  }, [cart, items]);
+  }, [cart, allItems]);
 
   const cartTotal = useMemo(
     () => round2(cartLines.reduce((s, l) => s + l.lineTotal, 0)),
@@ -131,10 +251,93 @@ export function PosCheckout({
     showToast('Cart sent to Loan Calculator for BNPL installment');
   };
 
+  const handleManualScanSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const code = scanInput.trim();
+    if (!code) return;
+    setScanInput('');
+    handleScanCode(code);
+  };
+
+  const handleQuickSaved = (savedItem: InventoryItem, shouldAdd: boolean) => {
+    if (shouldAdd && savedItem.id !== undefined) {
+      if (savedItem.stock > 0) {
+        const current = cartRef.current[savedItem.id] || 0;
+        const nextQty = Math.min(savedItem.stock, current + 1);
+        const nextCart = { ...cartRef.current, [savedItem.id]: nextQty };
+        cartRef.current = nextCart;
+        setCart(nextCart);
+        triggerScanFeedback('success');
+        setScanFeedback({
+          tone: 'success',
+          message: `Saved & added "${savedItem.name}" to cart.`,
+        });
+      } else {
+        triggerScanFeedback('error');
+        setScanFeedback({
+          tone: 'error',
+          message: `Saved "${savedItem.name}" (out of stock).`,
+        });
+      }
+      return;
+    }
+
+    setScanFeedback({
+      tone: 'success',
+      message: `Saved "${savedItem.name}".`,
+    });
+  };
+
   return (
     <div className="animate-fade-up grid grid-cols-1 gap-5 lg:grid-cols-12">
-      {/* Product Grid */}
-      <div className="lg:col-span-7 xl:col-span-8">
+      {/* Product Grid & Multi-Input Scanner */}
+      <div className="space-y-3 lg:col-span-7 xl:col-span-8">
+        <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs">
+          <form
+            onSubmit={handleManualScanSubmit}
+            className="flex flex-wrap items-center gap-2"
+          >
+            <div className="relative min-w-[180px] flex-1">
+              <ScanBarcode className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={scanInput}
+                onChange={(e) => setScanInput(e.target.value)}
+                placeholder="Scan or enter SKU / barcode..."
+                aria-label="Scan or enter SKU or barcode"
+                className="w-full rounded-xl border border-slate-200 py-2 pr-3 pl-9 text-xs outline-none focus:border-brand-primary"
+              />
+            </div>
+            <button
+              type="submit"
+              className="min-h-[36px] rounded-xl bg-brand-primary px-3.5 py-2 text-xs font-bold text-brand-gold transition-colors hover:bg-brand-secondary active:scale-95"
+            >
+              Add
+            </button>
+            <button
+              type="button"
+              onClick={() => setCameraOpen(true)}
+              className="flex min-h-[36px] items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-brand-primary transition-colors hover:bg-slate-100 active:scale-95"
+            >
+              <Camera className="h-3.5 w-3.5" />
+              Camera
+            </button>
+          </form>
+
+          {scanFeedback && (
+            <div
+              role="status"
+              className={`mt-2.5 rounded-xl px-3 py-2 text-xs font-semibold ${
+                scanFeedback.tone === 'success'
+                  ? 'border border-emerald-200 bg-emerald-50 text-brand-emerald-dark'
+                  : 'border border-red-200 bg-red-50 text-red-700'
+              }`}
+            >
+              {scanFeedback.message}
+            </div>
+          )}
+        </div>
+
         {items.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
             No products match your search or category filter.
@@ -189,7 +392,10 @@ export function PosCheckout({
                     <h3 className="mt-2.5 text-sm font-bold text-brand-primary">
                       {item.name}
                     </h3>
-                    <p className="text-[11px] text-slate-400">SKU: {item.sku}</p>
+                    <p className="text-[11px] text-slate-400">
+                      SKU: {item.sku}
+                      {item.barcode ? ` · ${item.barcode}` : ''}
+                    </p>
                   </div>
 
                   <div className="mt-4 flex items-end justify-between gap-2">
@@ -366,6 +572,20 @@ export function PosCheckout({
           )}
         </div>
       </div>
+
+      <CameraScannerModal
+        open={cameraOpen}
+        onClose={() => setCameraOpen(false)}
+        onDetected={handleScanCode}
+      />
+
+      <QuickProductModal
+        scannedCode={quickModalCode}
+        allItems={allItems}
+        categories={categories}
+        onClose={() => setQuickModalCode(null)}
+        onSaved={handleQuickSaved}
+      />
     </div>
   );
 }

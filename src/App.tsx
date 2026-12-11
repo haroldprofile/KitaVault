@@ -15,14 +15,14 @@ function MainRouter() {
     <>
       <SplashScreen visible={showSplash} />
       {isDbReady && (
-        <>
+        <div key={activeModule} className="animate-module-enter">
           {activeModule === 'hub' && <HomeHub />}
           {activeModule === 'loan' && <LoanModule />}
           {activeModule === 'store' && <StoreModule />}
           {activeModule === 'expenses' && <ExpensesModule />}
           {activeModule === 'mypayments' && <MyPaymentsModule />}
           {activeModule === 'settings' && <SettingsView />}
-        </>
+        </div>
       )}
     </>
   );

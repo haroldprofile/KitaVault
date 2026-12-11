@@ -17,7 +17,7 @@ import type {
   StoreSubTab,
 } from '../types';
 import { loadSettings, saveSettings } from '../utils/settings';
-import { db, seedInitialDataIfNeeded } from '../db/database';
+import { db, initializeDatabase } from '../db/database';
 import { runAutoBackup } from '../utils/autoBackup';
 
 interface AppContextValue {
@@ -78,9 +78,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (mounted) setMinSplashDone(true);
     }, 650);
 
-    seedInitialDataIfNeeded()
+    initializeDatabase()
       .catch((err) => {
-        console.error('Failed to seed initial KitaVault data:', err);
+        console.error('Failed to initialize KitaVault database:', err);
       })
       .finally(() => {
         if (mounted) setIsDbReady(true);

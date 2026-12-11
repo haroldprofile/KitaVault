@@ -9,7 +9,6 @@ import {
   HardDriveDownload,
   Home,
   LayoutDashboard,
-  LayoutGrid,
   ListChecks,
   Lock,
   NotebookPen,
@@ -35,18 +34,24 @@ import {
   AUTOBACKUP_EVENT,
   type AutoBackupEventDetail,
 } from '../../utils/autoBackup';
+import { buildNavItems, type NavIconKey } from '../../utils/navigation';
 import { NotificationDrawer } from './NotificationDrawer';
 import { PinModal } from './PinModal';
 import { UpdateModal } from './UpdateModal';
 
-interface NavButtonItem {
-  id: string;
-  label: string;
-  icon: typeof Home;
-  active: boolean;
-  badge?: boolean;
-  onClick: () => void;
-}
+const NAV_ICONS: Record<NavIconKey, typeof Home> = {
+  home: Home,
+  dashboard: LayoutDashboard,
+  calculator: Calculator,
+  'list-checks': ListChecks,
+  store: Store,
+  'shopping-bag': ShoppingBag,
+  boxes: Boxes,
+  'clipboard-list': ClipboardList,
+  wallet: Wallet,
+  receipt: Receipt,
+  'notebook-pen': NotebookPen,
+};
 
 export function AppShell({ children }: { children: ReactNode }) {
   const {
@@ -171,172 +176,19 @@ export function AppShell({ children }: { children: ReactNode }) {
               ? 'Settings'
               : 'Premium Business Suite';
 
-  const navItems: NavButtonItem[] = (() => {
-    if (activeModule === 'loan') {
-      return [
-        {
-          id: 'loan-dash',
-          label: 'Dashboard',
-          icon: LayoutDashboard,
-          active: loanTab === 'dashboard',
-          onClick: () => setLoanTab('dashboard'),
-        },
-        {
-          id: 'loan-calc',
-          label: 'Calculator',
-          icon: Calculator,
-          active: loanTab === 'calc',
-          badge: Boolean(pendingBnplCart),
-          onClick: () => setLoanTab('calc'),
-        },
-        {
-          id: 'loan-ledger',
-          label: 'Ledger',
-          icon: ListChecks,
-          active: loanTab === 'ledger',
-          onClick: () => setLoanTab('ledger'),
-        },
-        {
-          id: 'hub',
-          label: 'Hub',
-          icon: LayoutGrid,
-          active: false,
-          onClick: () => setActiveModule('hub'),
-        },
-      ];
-    }
-
-    if (activeModule === 'store') {
-      return [
-        {
-          id: 'store-dash',
-          label: 'Dashboard',
-          icon: LayoutDashboard,
-          active: storeTab === 'dashboard',
-          onClick: () => setStoreTab('dashboard'),
-        },
-        {
-          id: 'store-pos',
-          label: 'POS',
-          icon: ShoppingBag,
-          active: storeTab === 'pos',
-          onClick: () => setStoreTab('pos'),
-        },
-        {
-          id: 'store-inv',
-          label: 'Inventory',
-          icon: Boxes,
-          active: storeTab === 'inventory',
-          onClick: () => setStoreTab('inventory'),
-        },
-        {
-          id: 'store-logs',
-          label: 'Out Logs',
-          icon: ClipboardList,
-          active: storeTab === 'logs',
-          onClick: () => setStoreTab('logs'),
-        },
-        {
-          id: 'hub',
-          label: 'Hub',
-          icon: LayoutGrid,
-          active: false,
-          onClick: () => setActiveModule('hub'),
-        },
-      ];
-    }
-
-    if (activeModule === 'expenses') {
-      return [
-        {
-          id: 'exp-dash',
-          label: 'Dashboard',
-          icon: LayoutDashboard,
-          active: expensesTab === 'dashboard',
-          onClick: () => setExpensesTab('dashboard'),
-        },
-        {
-          id: 'exp-tracker',
-          label: 'Expenses',
-          icon: Receipt,
-          active: expensesTab === 'tracker',
-          onClick: () => setExpensesTab('tracker'),
-        },
-        {
-          id: 'hub',
-          label: 'Hub',
-          icon: LayoutGrid,
-          active: false,
-          onClick: () => setActiveModule('hub'),
-        },
-      ];
-    }
-
-    if (activeModule === 'mypayments') {
-      return [
-        {
-          id: 'mp-dash',
-          label: 'Dashboard',
-          icon: LayoutDashboard,
-          active: myPaymentsTab === 'dashboard',
-          onClick: () => setMyPaymentsTab('dashboard'),
-        },
-        {
-          id: 'mp-loans',
-          label: 'My Loans',
-          icon: Wallet,
-          active: myPaymentsTab === 'loans',
-          onClick: () => setMyPaymentsTab('loans'),
-        },
-        {
-          id: 'mp-notes',
-          label: 'My Notes',
-          icon: NotebookPen,
-          active: myPaymentsTab === 'notes',
-          onClick: () => setMyPaymentsTab('notes'),
-        },
-        {
-          id: 'hub',
-          label: 'Hub',
-          icon: LayoutGrid,
-          active: false,
-          onClick: () => setActiveModule('hub'),
-        },
-      ];
-    }
-
-    return [
-      {
-        id: 'hub',
-        label: 'Home Hub',
-        icon: Home,
-        active: activeModule === 'hub',
-        onClick: () => setActiveModule('hub'),
-      },
-      {
-        id: 'loan',
-        label: 'Lending',
-        icon: Calculator,
-        active: false,
-        badge: Boolean(pendingBnplCart),
-        onClick: () => openModule('loan'),
-      },
-      {
-        id: 'store',
-        label: 'Store',
-        icon: Store,
-        active: false,
-        onClick: () => openModule('store'),
-      },
-      {
-        id: 'expenses',
-        label: 'Expenses',
-        icon: Wallet,
-        active: false,
-        onClick: () => openModule('expenses'),
-      },
-    ];
-  })();
+  const navItems = buildNavItems(activeModule, isAdminMode, {
+    loanTab,
+    storeTab,
+    expensesTab,
+    myPaymentsTab,
+    hasPendingBnpl: Boolean(pendingBnplCart),
+    onGoHub: () => setActiveModule('hub'),
+    onOpenModule: openModule,
+    onSelectLoanTab: setLoanTab,
+    onSelectStoreTab: setStoreTab,
+    onSelectExpensesTab: setExpensesTab,
+    onSelectMyPaymentsTab: setMyPaymentsTab,
+  });
 
   return (
     <div className="min-h-screen bg-surface-canvas pb-24 text-brand-primary md:pb-10">
@@ -368,24 +220,13 @@ export function AppShell({ children }: { children: ReactNode }) {
               </div>
             </button>
 
-            {activeModule !== 'hub' && (
-              <button
-                type="button"
-                onClick={() => setActiveModule('hub')}
-                className="ml-1 hidden items-center gap-1 rounded-lg border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] font-bold text-brand-gold transition-colors hover:bg-white/20 sm:inline-flex"
-              >
-                <LayoutGrid className="h-3 w-3" />
-                Switch Module
-              </button>
-            )}
-
             {/* Desktop Contextual Workspace Nav */}
             <nav
               aria-label="Primary"
               className="ml-4 hidden items-center gap-1 md:flex"
             >
               {navItems.map((item) => {
-                const Icon = item.icon;
+                const Icon = NAV_ICONS[item.icon];
                 return (
                   <button
                     key={item.id}
@@ -492,7 +333,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           }}
         >
           {navItems.map((item) => {
-            const Icon = item.icon;
+            const Icon = NAV_ICONS[item.icon];
             return (
               <button
                 key={item.id}

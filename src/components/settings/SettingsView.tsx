@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import {
   CheckCircle2,
+  Database,
   Download,
   Fingerprint,
   HardDriveDownload,
@@ -20,6 +21,7 @@ import {
   clearSampleData,
   exportDatabaseJson,
   importDatabaseJson,
+  loadSampleData,
 } from '../../db/database';
 import type { ExpenseScope, ProcessingFeeType } from '../../types';
 import {
@@ -70,6 +72,7 @@ export function SettingsView() {
     () => getAutoBackupMeta()
   );
   const [runningAutoBackup, setRunningAutoBackup] = useState(false);
+  const [sampleBusy, setSampleBusy] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(
     null
@@ -190,6 +193,21 @@ export function SettingsView() {
     }
   };
 
+  const handleLoadSampleData = async () => {
+    setBackupError(null);
+    setSampleBusy(true);
+    try {
+      await loadSampleData();
+      showToast('Sample data loaded');
+    } catch (err) {
+      setBackupError(
+        err instanceof Error ? err.message : 'Failed to load sample data.'
+      );
+    } finally {
+      setSampleBusy(false);
+    }
+  };
+
   const handleClearSampleData = async () => {
     if (
       !window.confirm(
@@ -198,8 +216,18 @@ export function SettingsView() {
     ) {
       return;
     }
-    await clearSampleData();
-    showToast('Sample data cleared');
+    setBackupError(null);
+    setSampleBusy(true);
+    try {
+      await clearSampleData();
+      showToast('Sample data cleared');
+    } catch (err) {
+      setBackupError(
+        err instanceof Error ? err.message : 'Failed to clear sample data.'
+      );
+    } finally {
+      setSampleBusy(false);
+    }
   };
 
   const handleRunAutoBackupNow = async () => {
@@ -921,14 +949,27 @@ export function SettingsView() {
               />
             </label>
 
-            <button
-              type="button"
-              onClick={handleClearSampleData}
-              className="ml-auto flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-bold text-red-700 hover:bg-red-100"
-            >
-              <Trash2 className="h-4 w-4" />
-              Clear Sample Data
-            </button>
+            <div className="flex flex-wrap gap-3 sm:ml-auto">
+              <button
+                type="button"
+                onClick={handleLoadSampleData}
+                disabled={sampleBusy}
+                className="flex items-center gap-2 rounded-xl border border-brand-primary/20 bg-brand-primary/5 px-4 py-2.5 text-xs font-bold text-brand-primary hover:bg-brand-primary/10 disabled:opacity-60"
+              >
+                <Database className="h-4 w-4" />
+                Load Sample Data
+              </button>
+
+              <button
+                type="button"
+                onClick={handleClearSampleData}
+                disabled={sampleBusy}
+                className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-bold text-red-700 hover:bg-red-100 disabled:opacity-60"
+              >
+                <Trash2 className="h-4 w-4" />
+                Clear Sample Data
+              </button>
+            </div>
           </div>
 
           {backupError && (

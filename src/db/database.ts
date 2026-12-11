@@ -23,6 +23,7 @@ import {
   toLocalIsoDate,
 } from '../utils/calculations';
 import { loadSettings, saveSettings } from '../utils/settings';
+import { generateUniqueSku, normalizeCode } from '../utils/barcode';
 
 export class KitaVaultDB extends Dexie {
   loans!: EntityTable<Loan, 'id'>;
@@ -61,13 +62,21 @@ export class KitaVaultDB extends Dexie {
       externalLoans: '++id, lenderName, status, nextDueDate, createdAt',
       personalNotes: '++id, pinned, updatedAt',
     });
+    this.version(4).stores({
+      loans: '++id, loanCode, status, createdAt, customerName',
+      categories: '++id, &name',
+      inventory: '++id, categoryId, sku, barcode, name',
+      sales: '++id, createdAt, paymentType',
+      expenses: '++id, date, category, scope',
+      stockLogs: '++id, itemId, reason, paymentMethod, createdAt',
+      externalLoans: '++id, lenderName, status, nextDueDate, createdAt',
+      personalNotes: '++id, pinned, updatedAt',
+    });
   }
 }
 
 export const db = new KitaVaultDB();
 
-const SEED_FLAG_KEY = 'kitavault_seeded_v1';
-const MY_PAYMENTS_SEED_KEY = 'kitavault_mypayments_seeded_v1';
 const SAMPLES_CLEARED_KEY = 'kitavault_samples_cleared_v1';
 
 function addDaysToIso(isoDate: string, days: number): string {
@@ -137,394 +146,424 @@ export async function ensureDefaultCategories(): Promise<StoreCategory[]> {
   return db.categories.toArray();
 }
 
-let activeSeedPromise: Promise<void> | null = null;
+let activeInitPromise: Promise<void> | null = null;
 
-export function seedInitialDataIfNeeded(): Promise<void> {
-  if (activeSeedPromise) return activeSeedPromise;
-  activeSeedPromise = runSeedInitialData().finally(() => {
-    activeSeedPromise = null;
+export function initializeDatabase(): Promise<void> {
+  if (activeInitPromise) return activeInitPromise;
+  activeInitPromise = runInitializeDatabase().finally(() => {
+    activeInitPromise = null;
   });
-  return activeSeedPromise;
+  return activeInitPromise;
 }
 
-async function runSeedInitialData(): Promise<void> {
-  if (localStorage.getItem(SEED_FLAG_KEY) === '1') {
-    await ensureDefaultCategories();
-    // Backfill sample stockLogs once for existing v1 users upgrading to v2
-    const logCount = await db.stockLogs.count();
-    if (logCount === 0) {
-      const sampleSales = await db.sales.toArray();
-      if (sampleSales.length > 0) {
-        const backfilled: StockLogRecord[] = [];
-        for (const s of sampleSales) {
-          for (const item of s.items) {
-            backfilled.push({
-              itemId: item.itemId,
-              itemName: item.name,
-              sku: item.sku,
-              quantityOut: item.quantity,
-              reason: s.paymentType === 'bnpl' ? 'bnpl_sale' : 'direct_sale',
-              paymentMethod:
-                s.paymentType === 'bnpl'
-                  ? 'BNPL Installment'
-                  : (s.paymentMethod as PaymentMethod),
-              unitCost: item.unitCost,
-              unitPrice: item.unitPrice,
-              revenue: item.lineTotal,
-              netProfit: item.lineProfit,
-              referenceCode: s.saleCode,
-              notes:
-                s.paymentType === 'bnpl' ? 'Store BNPL Sale' : 'Direct POS Sale',
-              createdAt: s.createdAt,
-              isSample: s.isSample,
-            });
-          }
-        }
-        if (backfilled.length > 0) {
-          await db.stockLogs.bulkAdd(backfilled);
+async function runInitializeDatabase(): Promise<void> {
+  await ensureDefaultCategories();
+
+  // Backfill stockLogs once for existing v1 users upgrading to v2+
+  const logCount = await db.stockLogs.count();
+  if (logCount === 0) {
+    const existingSales = await db.sales.toArray();
+    if (existingSales.length > 0) {
+      const backfilled: StockLogRecord[] = [];
+      for (const s of existingSales) {
+        for (const item of s.items) {
+          backfilled.push({
+            itemId: item.itemId,
+            itemName: item.name,
+            sku: item.sku,
+            quantityOut: item.quantity,
+            reason: s.paymentType === 'bnpl' ? 'bnpl_sale' : 'direct_sale',
+            paymentMethod:
+              s.paymentType === 'bnpl'
+                ? 'BNPL Installment'
+                : (s.paymentMethod as PaymentMethod),
+            unitCost: item.unitCost,
+            unitPrice: item.unitPrice,
+            revenue: item.lineTotal,
+            netProfit: item.lineProfit,
+            referenceCode: s.saleCode,
+            notes:
+              s.paymentType === 'bnpl' ? 'Store BNPL Sale' : 'Direct POS Sale',
+            createdAt: s.createdAt,
+            isSample: s.isSample,
+          });
         }
       }
-    }
-
-    if (
-      localStorage.getItem(MY_PAYMENTS_SEED_KEY) !== '1' &&
-      localStorage.getItem(SAMPLES_CLEARED_KEY) !== '1'
-    ) {
-      const [extCount, noteCount] = await Promise.all([
-        db.externalLoans.count(),
-        db.personalNotes.count(),
-      ]);
-      if (extCount === 0 && noteCount === 0) {
-        await seedMyPaymentsSamples();
+      if (backfilled.length > 0) {
+        await db.stockLogs.bulkAdd(backfilled);
       }
-      localStorage.setItem(MY_PAYMENTS_SEED_KEY, '1');
     }
-    return;
   }
 
-  const [loanCount, itemCount, expenseCount] = await Promise.all([
-    db.loans.count(),
-    db.inventory.count(),
-    db.expenses.count(),
-  ]);
-
-  const categories = await ensureDefaultCategories();
-
-  if (loanCount > 0 || itemCount > 0 || expenseCount > 0) {
-    localStorage.setItem(SEED_FLAG_KEY, '1');
-    return;
+  if ((await db.inventory.count()) > 0) {
+    await ensureInventoryCodes();
   }
+}
 
-  const catId = (name: string) =>
-    categories.find((c) => c.name === name)?.id ?? categories[0]?.id ?? 1;
+export async function ensureInventoryCodes(): Promise<number> {
+  return db.transaction('rw', db.inventory, async () => {
+    const items = await db.inventory.toArray();
+    const usedCodes: string[] = [];
+    for (const item of items) {
+      const normSku = normalizeCode(item.sku ?? '');
+      if (normSku && normSku !== 'SKU') usedCodes.push(normSku);
+      if (item.barcode?.trim()) usedCodes.push(item.barcode);
+    }
 
-  const today = toLocalIsoDate();
-  const lastMonth = addMonthsToIsoDate(today, -1);
-  const nowIso = new Date().toISOString();
+    let updated = 0;
+    const nowIso = new Date().toISOString();
+    for (const item of items) {
+      if (item.id === undefined) continue;
+      const normSku = normalizeCode(item.sku ?? '');
+      if (normSku && normSku !== 'SKU') continue;
 
-  // 6 categorized store items across Food, Clothes, Devices (including 1 low-stock item)
-  const itemIds = await db.inventory.bulkAdd(
+      const sku = generateUniqueSku(usedCodes);
+      usedCodes.push(sku);
+      await db.inventory.update(item.id, { sku, updatedAt: nowIso });
+      updated += 1;
+    }
+    return updated;
+  });
+}
+
+async function deleteSampleRecords(): Promise<void> {
+  await db.loans.filter((l) => l.isSample === true).delete();
+  await db.inventory.filter((i) => i.isSample === true).delete();
+  await db.sales.filter((s) => s.isSample === true).delete();
+  await db.expenses.filter((e) => e.isSample === true).delete();
+  await db.stockLogs.filter((log) => log.isSample === true).delete();
+  await db.externalLoans.filter((el) => el.isSample === true).delete();
+  await db.personalNotes.filter((n) => n.isSample === true).delete();
+}
+
+export async function loadSampleData(): Promise<void> {
+  await db.transaction(
+    'rw',
     [
-      {
-        name: 'Specialty Brewed Coffee Pack (250g)',
-        categoryId: catId('Food'),
-        sku: 'FD-COF-01',
-        costPrice: 180,
-        sellingPrice: 280,
-        stock: 18,
-        lowStockThreshold: 5,
-        updatedAt: nowIso,
-        isSample: true,
-      },
-      {
-        name: 'Artisan Chili Garlic Jar',
-        categoryId: catId('Food'),
-        sku: 'FD-CHG-02',
-        costPrice: 95,
-        sellingPrice: 155,
-        stock: 3, // Low-stock alert sample
-        lowStockThreshold: 5,
-        updatedAt: nowIso,
-        isSample: true,
-      },
-      {
-        name: 'Essential Cotton Oversized Tee',
-        categoryId: catId('Clothes'),
-        sku: 'CL-TEE-01',
-        costPrice: 220,
-        sellingPrice: 399,
-        stock: 14,
-        lowStockThreshold: 4,
-        updatedAt: nowIso,
-        isSample: true,
-      },
-      {
-        name: 'Water-Resistant Everyday Sling Bag',
-        categoryId: catId('Clothes'),
-        sku: 'CL-BAG-02',
-        costPrice: 380,
-        sellingPrice: 650,
-        stock: 9,
-        lowStockThreshold: 3,
-        updatedAt: nowIso,
-        isSample: true,
-      },
-      {
-        name: 'Redmi A3 Smartphone (64GB)',
-        categoryId: catId('Devices'),
-        sku: 'DV-PHN-01',
-        costPrice: 3800,
-        sellingPrice: 4500,
-        stock: 4,
-        lowStockThreshold: 2,
-        updatedAt: nowIso,
-        isSample: true,
-      },
-      {
-        name: '20,000mAh Fast Power Bank',
-        categoryId: catId('Devices'),
-        sku: 'DV-PWB-02',
-        costPrice: 620,
-        sellingPrice: 990,
-        stock: 11,
-        lowStockThreshold: 4,
-        updatedAt: nowIso,
-        isSample: true,
-      },
+      db.loans,
+      db.categories,
+      db.inventory,
+      db.sales,
+      db.expenses,
+      db.stockLogs,
+      db.externalLoans,
+      db.personalNotes,
     ],
-    { allKeys: true }
+    async () => {
+      await deleteSampleRecords();
+      const categories = await ensureDefaultCategories();
+
+      const catId = (name: string) =>
+        categories.find((c) => c.name === name)?.id ?? categories[0]?.id ?? 1;
+
+      const today = toLocalIsoDate();
+      const lastMonth = addMonthsToIsoDate(today, -1);
+      const nowIso = new Date().toISOString();
+
+      // 6 categorized store items across Food, Clothes, Devices (including 1 low-stock item)
+      const itemIds = await db.inventory.bulkAdd(
+        [
+          {
+            name: 'Specialty Brewed Coffee Pack (250g)',
+            categoryId: catId('Food'),
+            sku: 'FD-COF-01',
+            costPrice: 180,
+            sellingPrice: 280,
+            stock: 18,
+            lowStockThreshold: 5,
+            updatedAt: nowIso,
+            isSample: true,
+          },
+          {
+            name: 'Artisan Chili Garlic Jar',
+            categoryId: catId('Food'),
+            sku: 'FD-CHG-02',
+            costPrice: 95,
+            sellingPrice: 155,
+            stock: 3, // Low-stock alert sample
+            lowStockThreshold: 5,
+            updatedAt: nowIso,
+            isSample: true,
+          },
+          {
+            name: 'Essential Cotton Oversized Tee',
+            categoryId: catId('Clothes'),
+            sku: 'CL-TEE-01',
+            costPrice: 220,
+            sellingPrice: 399,
+            stock: 14,
+            lowStockThreshold: 4,
+            updatedAt: nowIso,
+            isSample: true,
+          },
+          {
+            name: 'Water-Resistant Everyday Sling Bag',
+            categoryId: catId('Clothes'),
+            sku: 'CL-BAG-02',
+            costPrice: 380,
+            sellingPrice: 650,
+            stock: 9,
+            lowStockThreshold: 3,
+            updatedAt: nowIso,
+            isSample: true,
+          },
+          {
+            name: 'Redmi A3 Smartphone (64GB)',
+            categoryId: catId('Devices'),
+            sku: 'DV-PHN-01',
+            costPrice: 3800,
+            sellingPrice: 4500,
+            stock: 4,
+            lowStockThreshold: 2,
+            updatedAt: nowIso,
+            isSample: true,
+          },
+          {
+            name: '20,000mAh Fast Power Bank',
+            categoryId: catId('Devices'),
+            sku: 'DV-PWB-02',
+            costPrice: 620,
+            sellingPrice: 990,
+            stock: 11,
+            lowStockThreshold: 4,
+            updatedAt: nowIso,
+            isSample: true,
+          },
+        ],
+        { allKeys: true }
+      );
+
+      const coffeeId = Number(itemIds[0]);
+      const phoneId = Number(itemIds[4]);
+      const powerBankId = Number(itemIds[5]);
+
+      // Sample direct store sale
+      await db.sales.add({
+        saleCode: 'SL-2026-001',
+        items: [
+          {
+            itemId: coffeeId,
+            name: 'Specialty Brewed Coffee Pack (250g)',
+            sku: 'FD-COF-01',
+            quantity: 2,
+            unitCost: 180,
+            unitPrice: 280,
+            lineTotal: 560,
+            lineProfit: 200,
+          },
+        ],
+        totalRevenue: 560,
+        totalCogs: 360,
+        netProfit: 200,
+        paymentType: 'direct',
+        paymentMethod: 'GCash',
+        createdAt: nowIso,
+        isSample: true,
+      });
+
+      // Sample Loan 1: Maria Santos (Flat Add-on 6 mos, 1st installment paid)
+      const loan1Calc = calculateLoan({
+        principal: 20000,
+        months: 6,
+        baseRate: 3,
+        markupRate: 3,
+        interestType: 'flat',
+        processingFeeType: 'percent',
+        processingFeeValue: 2,
+        docStampTax: 0,
+        disbursementDate: lastMonth,
+      });
+      loan1Calc.installments[0].paid = true;
+      loan1Calc.installments[0].paidDate = today;
+      loan1Calc.installments[0].paymentMethod = 'MariBank';
+
+      await db.loans.add({
+        loanCode: 'KV-2026-001',
+        customerName: 'Maria Santos',
+        contactNumber: '0917-555-0142',
+        customerEmail: 'maria.santos@example.com',
+        notes: 'Sari-sari store working capital expansion',
+        disbursementMethod: 'MariBank',
+        disbursementDate: lastMonth,
+        ...loan1Calc,
+        interestType: 'flat',
+        processingFeeType: 'percent',
+        processingFeeValue: 2,
+        status: 'active',
+        source: 'cash',
+        createdAt: nowIso,
+        isSample: true,
+      });
+
+      // Sample Loan 2: Juan Dela Cruz (BNPL Device bundle, 3 mos diminishing)
+      const bnplItems: BnplLineItem[] = [
+        {
+          itemId: phoneId,
+          name: 'Redmi A3 Smartphone (64GB)',
+          sku: 'DV-PHN-01',
+          quantity: 1,
+          unitCost: 3800,
+          unitPrice: 4500,
+        },
+        {
+          itemId: powerBankId,
+          name: '20,000mAh Fast Power Bank',
+          sku: 'DV-PWB-02',
+          quantity: 1,
+          unitCost: 620,
+          unitPrice: 990,
+        },
+      ];
+      const bnplSaleId = await db.sales.add({
+        saleCode: 'SL-2026-002',
+        items: bnplItems.map((b) => ({
+          ...b,
+          lineTotal: round2(b.unitPrice * b.quantity),
+          lineProfit: round2((b.unitPrice - b.unitCost) * b.quantity),
+        })),
+        totalRevenue: 5490,
+        totalCogs: 4420,
+        netProfit: 1070,
+        paymentType: 'bnpl',
+        paymentMethod: 'Installment',
+        createdAt: nowIso,
+        isSample: true,
+      });
+
+      const loan2Calc = calculateLoan({
+        principal: 5490,
+        months: 3,
+        baseRate: 3,
+        markupRate: 3,
+        interestType: 'diminishing',
+        processingFeeType: 'fixed',
+        processingFeeValue: 0,
+        docStampTax: 0,
+        disbursementDate: today,
+      });
+
+      const loan2Id = await db.loans.add({
+        loanCode: 'KV-2026-002',
+        customerName: 'Juan Dela Cruz',
+        contactNumber: '0998-555-0891',
+        customerEmail: 'juan.delacruz@example.com',
+        notes: 'Device BNPL bundle',
+        disbursementMethod: 'Cash',
+        disbursementDate: today,
+        ...loan2Calc,
+        interestType: 'diminishing',
+        processingFeeType: 'fixed',
+        processingFeeValue: 0,
+        status: 'active',
+        source: 'bnpl',
+        bnplSaleId: Number(bnplSaleId),
+        bnplItems,
+        createdAt: nowIso,
+        isSample: true,
+      });
+
+      await db.sales.update(Number(bnplSaleId), { loanId: Number(loan2Id) });
+
+      // Sample outbound stock logs matching sample sales
+      await db.stockLogs.bulkAdd([
+        {
+          itemId: coffeeId,
+          itemName: 'Specialty Brewed Coffee Pack (250g)',
+          sku: 'FD-COF-01',
+          quantityOut: 2,
+          reason: 'direct_sale',
+          paymentMethod: 'GCash',
+          unitCost: 180,
+          unitPrice: 280,
+          revenue: 560,
+          netProfit: 200,
+          referenceCode: 'SL-2026-001',
+          notes: 'Direct POS Sale',
+          createdAt: nowIso,
+          isSample: true,
+        },
+        {
+          itemId: phoneId,
+          itemName: 'Redmi A3 Smartphone (64GB)',
+          sku: 'DV-PHN-01',
+          quantityOut: 1,
+          reason: 'bnpl_sale',
+          paymentMethod: 'BNPL Installment',
+          unitCost: 3800,
+          unitPrice: 4500,
+          revenue: 4500,
+          netProfit: 700,
+          referenceCode: 'KV-2026-002',
+          notes: 'BNPL Installment for Juan Dela Cruz',
+          createdAt: nowIso,
+          isSample: true,
+        },
+        {
+          itemId: powerBankId,
+          itemName: '20,000mAh Fast Power Bank',
+          sku: 'DV-PWB-02',
+          quantityOut: 1,
+          reason: 'bnpl_sale',
+          paymentMethod: 'BNPL Installment',
+          unitCost: 620,
+          unitPrice: 990,
+          revenue: 990,
+          netProfit: 370,
+          referenceCode: 'KV-2026-002',
+          notes: 'BNPL Installment for Juan Dela Cruz',
+          createdAt: nowIso,
+          isSample: true,
+        },
+      ]);
+
+      // Sample weekly/monthly expenses
+      await db.expenses.bulkAdd([
+        {
+          amount: 1450,
+          category: 'Inventory Restock',
+          scope: 'business',
+          paymentSource: 'MariBank',
+          date: today,
+          notes: 'Restock coffee pouches and packaging',
+          createdAt: nowIso,
+          isSample: true,
+        },
+        {
+          amount: 650,
+          category: 'Utilities',
+          scope: 'business',
+          paymentSource: 'GCash',
+          date: today,
+          notes: 'Mobile data & receipt thermal paper',
+          createdAt: nowIso,
+          isSample: true,
+        },
+        {
+          amount: 320,
+          category: 'Food',
+          scope: 'business',
+          paymentSource: 'Cash',
+          date: today,
+          notes: 'Store staff lunch',
+          createdAt: nowIso,
+          isSample: true,
+        },
+        {
+          amount: 500,
+          category: 'Personal',
+          scope: 'personal',
+          paymentSource: 'Cash',
+          date: today,
+          notes: 'Family groceries contribution',
+          createdAt: nowIso,
+          isSample: true,
+        },
+      ]);
+
+      await seedMyPaymentsSamples();
+    }
   );
-
-  const coffeeId = Number(itemIds[0]);
-  const phoneId = Number(itemIds[4]);
-  const powerBankId = Number(itemIds[5]);
-
-  // Sample direct store sale
-  await db.sales.add({
-    saleCode: 'SL-2026-001',
-    items: [
-      {
-        itemId: coffeeId,
-        name: 'Specialty Brewed Coffee Pack (250g)',
-        sku: 'FD-COF-01',
-        quantity: 2,
-        unitCost: 180,
-        unitPrice: 280,
-        lineTotal: 560,
-        lineProfit: 200,
-      },
-    ],
-    totalRevenue: 560,
-    totalCogs: 360,
-    netProfit: 200,
-    paymentType: 'direct',
-    paymentMethod: 'GCash',
-    createdAt: nowIso,
-    isSample: true,
-  });
-
-  // Sample Loan 1: Maria Santos (Flat Add-on 6 mos, 1st installment paid)
-  const loan1Calc = calculateLoan({
-    principal: 20000,
-    months: 6,
-    baseRate: 3,
-    markupRate: 3,
-    interestType: 'flat',
-    processingFeeType: 'percent',
-    processingFeeValue: 2,
-    docStampTax: 0,
-    disbursementDate: lastMonth,
-  });
-  loan1Calc.installments[0].paid = true;
-  loan1Calc.installments[0].paidDate = today;
-  loan1Calc.installments[0].paymentMethod = 'MariBank';
-
-  await db.loans.add({
-    loanCode: 'KV-2026-001',
-    customerName: 'Maria Santos',
-    contactNumber: '0917-555-0142',
-    customerEmail: 'maria.santos@example.com',
-    notes: 'Sari-sari store working capital expansion',
-    disbursementMethod: 'MariBank',
-    disbursementDate: lastMonth,
-    ...loan1Calc,
-    interestType: 'flat',
-    processingFeeType: 'percent',
-    processingFeeValue: 2,
-    status: 'active',
-    source: 'cash',
-    createdAt: nowIso,
-    isSample: true,
-  });
-
-  // Sample Loan 2: Juan Dela Cruz (BNPL Device bundle, 3 mos diminishing)
-  const bnplItems: BnplLineItem[] = [
-    {
-      itemId: phoneId,
-      name: 'Redmi A3 Smartphone (64GB)',
-      sku: 'DV-PHN-01',
-      quantity: 1,
-      unitCost: 3800,
-      unitPrice: 4500,
-    },
-    {
-      itemId: powerBankId,
-      name: '20,000mAh Fast Power Bank',
-      sku: 'DV-PWB-02',
-      quantity: 1,
-      unitCost: 620,
-      unitPrice: 990,
-    },
-  ];
-  const bnplSaleId = await db.sales.add({
-    saleCode: 'SL-2026-002',
-    items: bnplItems.map((b) => ({
-      ...b,
-      lineTotal: round2(b.unitPrice * b.quantity),
-      lineProfit: round2((b.unitPrice - b.unitCost) * b.quantity),
-    })),
-    totalRevenue: 5490,
-    totalCogs: 4420,
-    netProfit: 1070,
-    paymentType: 'bnpl',
-    paymentMethod: 'Installment',
-    createdAt: nowIso,
-    isSample: true,
-  });
-
-  const loan2Calc = calculateLoan({
-    principal: 5490,
-    months: 3,
-    baseRate: 3,
-    markupRate: 3,
-    interestType: 'diminishing',
-    processingFeeType: 'fixed',
-    processingFeeValue: 0,
-    docStampTax: 0,
-    disbursementDate: today,
-  });
-
-  const loan2Id = await db.loans.add({
-    loanCode: 'KV-2026-002',
-    customerName: 'Juan Dela Cruz',
-    contactNumber: '0998-555-0891',
-    customerEmail: 'juan.delacruz@example.com',
-    notes: 'Device BNPL bundle',
-    disbursementMethod: 'Cash',
-    disbursementDate: today,
-    ...loan2Calc,
-    interestType: 'diminishing',
-    processingFeeType: 'fixed',
-    processingFeeValue: 0,
-    status: 'active',
-    source: 'bnpl',
-    bnplSaleId: Number(bnplSaleId),
-    bnplItems,
-    createdAt: nowIso,
-    isSample: true,
-  });
-
-  await db.sales.update(Number(bnplSaleId), { loanId: Number(loan2Id) });
-
-  // Sample outbound stock logs matching sample sales
-  await db.stockLogs.bulkAdd([
-    {
-      itemId: coffeeId,
-      itemName: 'Specialty Brewed Coffee Pack (250g)',
-      sku: 'FD-COF-01',
-      quantityOut: 2,
-      reason: 'direct_sale',
-      paymentMethod: 'GCash',
-      unitCost: 180,
-      unitPrice: 280,
-      revenue: 560,
-      netProfit: 200,
-      referenceCode: 'SL-2026-001',
-      notes: 'Direct POS Sale',
-      createdAt: nowIso,
-      isSample: true,
-    },
-    {
-      itemId: phoneId,
-      itemName: 'Redmi A3 Smartphone (64GB)',
-      sku: 'DV-PHN-01',
-      quantityOut: 1,
-      reason: 'bnpl_sale',
-      paymentMethod: 'BNPL Installment',
-      unitCost: 3800,
-      unitPrice: 4500,
-      revenue: 4500,
-      netProfit: 700,
-      referenceCode: 'KV-2026-002',
-      notes: 'BNPL Installment for Juan Dela Cruz',
-      createdAt: nowIso,
-      isSample: true,
-    },
-    {
-      itemId: powerBankId,
-      itemName: '20,000mAh Fast Power Bank',
-      sku: 'DV-PWB-02',
-      quantityOut: 1,
-      reason: 'bnpl_sale',
-      paymentMethod: 'BNPL Installment',
-      unitCost: 620,
-      unitPrice: 990,
-      revenue: 990,
-      netProfit: 370,
-      referenceCode: 'KV-2026-002',
-      notes: 'BNPL Installment for Juan Dela Cruz',
-      createdAt: nowIso,
-      isSample: true,
-    },
-  ]);
-
-  // Sample weekly/monthly expenses
-  await db.expenses.bulkAdd([
-    {
-      amount: 1450,
-      category: 'Inventory Restock',
-      scope: 'business',
-      paymentSource: 'MariBank',
-      date: today,
-      notes: 'Restock coffee pouches and packaging',
-      createdAt: nowIso,
-      isSample: true,
-    },
-    {
-      amount: 650,
-      category: 'Utilities',
-      scope: 'business',
-      paymentSource: 'GCash',
-      date: today,
-      notes: 'Mobile data & receipt thermal paper',
-      createdAt: nowIso,
-      isSample: true,
-    },
-    {
-      amount: 320,
-      category: 'Food',
-      scope: 'business',
-      paymentSource: 'Cash',
-      date: today,
-      notes: 'Store staff lunch',
-      createdAt: nowIso,
-      isSample: true,
-    },
-    {
-      amount: 500,
-      category: 'Personal',
-      scope: 'personal',
-      paymentSource: 'Cash',
-      date: today,
-      notes: 'Family groceries contribution',
-      createdAt: nowIso,
-      isSample: true,
-    },
-  ]);
-
-  await seedMyPaymentsSamples();
-  localStorage.setItem(MY_PAYMENTS_SEED_KEY, '1');
-  localStorage.setItem(SEED_FLAG_KEY, '1');
+  localStorage.removeItem(SAMPLES_CLEARED_KEY);
 }
 
 export async function clearSampleData(): Promise<void> {
@@ -539,18 +578,8 @@ export async function clearSampleData(): Promise<void> {
       db.externalLoans,
       db.personalNotes,
     ],
-    async () => {
-      await db.loans.filter((l) => l.isSample === true).delete();
-      await db.inventory.filter((i) => i.isSample === true).delete();
-      await db.sales.filter((s) => s.isSample === true).delete();
-      await db.expenses.filter((e) => e.isSample === true).delete();
-      await db.stockLogs.filter((log) => log.isSample === true).delete();
-      await db.externalLoans.filter((el) => el.isSample === true).delete();
-      await db.personalNotes.filter((n) => n.isSample === true).delete();
-    }
+    deleteSampleRecords
   );
-  localStorage.setItem(SEED_FLAG_KEY, '1');
-  localStorage.setItem(MY_PAYMENTS_SEED_KEY, '1');
   localStorage.setItem(SAMPLES_CLEARED_KEY, '1');
 }
 
@@ -1038,7 +1067,7 @@ export async function exportDatabaseJson(): Promise<string> {
   ]);
 
   const backup: KitaVaultBackup = {
-    version: 3,
+    version: 4,
     exportedAt: new Date().toISOString(),
     settings: loadSettings(),
     data: {
@@ -1141,7 +1170,5 @@ export async function importDatabaseJson(rawJson: string): Promise<AppSettings> 
   if (parsed.settings) {
     saveSettings(parsed.settings);
   }
-  localStorage.setItem(SEED_FLAG_KEY, '1');
-  localStorage.setItem(MY_PAYMENTS_SEED_KEY, '1');
   return loadSettings();
 }
